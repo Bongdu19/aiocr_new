@@ -4051,21 +4051,35 @@ var currentDynamicDocStructure = {
   totalPages: 1
 };
 
+function toShortDocLabel(normKey, rawName) {
+  var k = typeof normalizeDocType === "function" ? normalizeDocType(normKey || rawName) : (normKey || rawName);
+  if (k === "lc" || k === "letter_of_credit") return "L/C";
+  if (k === "invoice" || k === "commercial_invoice") return "송장";
+  if (k === "bl" || k === "bill_of_lading") return "B/L";
+  if (k === "packing_list" || k === "packing") return "포장";
+  if (k === "insurance" || k === "marine_cargo_insurance") return "보험";
+  if (k === "coo" || k === "certificate_of_origin") return "COO";
+  if (k === "other_document" || k === "other") return "기타";
+  return rawName || normKey || "문서";
+}
+
 function toKoreanDocTitle(normKey, rawName) {
-  if (normKey === "invoice" || normKey === "commercial_invoice") return "상업송장";
-  if (normKey === "bl" || normKey === "bill_of_lading") return "선하증권";
-  if (normKey === "packing_list" || normKey === "packing") return "패킹리스트";
-  if (normKey === "insurance" || normKey === "marine_cargo_insurance") return "해상보험";
-  if (normKey === "coo" || normKey === "certificate_of_origin") return "원산지증명";
-  if (normKey === "lc" || normKey === "letter_of_credit") return "신용장/도착통지";
-  if (normKey === "other_document" || normKey === "other") return "기타서류";
-  return rawName || normKey;
+  var k = typeof normalizeDocType === "function" ? normalizeDocType(normKey || rawName) : (normKey || rawName);
+  if (k === "invoice" || k === "commercial_invoice") return "상업송장 (Invoice)";
+  if (k === "bl" || k === "bill_of_lading") return "선하증권 (B/L)";
+  if (k === "packing_list" || k === "packing") return "패킹리스트 (Packing)";
+  if (k === "insurance" || k === "marine_cargo_insurance") return "해상보험 (Insurance)";
+  if (k === "coo" || k === "certificate_of_origin") return "원산지증명 (COO)";
+  if (k === "lc" || k === "letter_of_credit") return "신용장 (L/C)";
+  if (k === "other_document" || k === "other") return "기타/통지서";
+  return rawName || normKey || "문서";
 }
 
 function buildDynamicDocStructure(rawPayload, parsed) {
   var docPages = {};
   var sectionList = [];
   var seenPages = {};
+  var coveredPages = {};
 
   var sourceObj = rawPayload || parsed;
   if (!sourceObj) return;
@@ -4088,10 +4102,14 @@ function buildDynamicDocStructure(rawPayload, parsed) {
         try { av = JSON.parse(av); } catch (e) {}
       }
       if (av && av.page_ranges && Array.isArray(av.page_ranges)) {
-        var schemaName = mName.replace(/^information extract\s*-\s*/i, "").replace(/_schema$/i, "").trim();
+        var isClassifyStep = mName.indexOf("classify") >= 0 && mName.indexOf("extract") < 0 && mName.indexOf("schema") < 0;
+        var schemaName = isClassifyStep
+          ? ""
+          : mName.replace(/^information extract\s*-\s*/i, "").replace(/_schema$/i, "").trim();
         var docTypeObj = av.document_type;
-        var typeName = (docTypeObj && docTypeObj._value) || schemaName;
-        var normKey = typeof normalizeDocType === "function" ? normalizeDocType(schemaName || typeName) : schemaName;
+        var typeName = (docTypeObj && docTypeObj._value) || schemaName || (c.text && c.text.length < 40 ? cleanText(c.text) : "");
+        var rawDocKey = schemaName || typeName;
+        var normKey = typeof normalizeDocType === "function" ? normalizeDocType(rawDocKey) : rawDocKey;
 
         av.page_ranges.forEach(function (rng) {
           if (Array.isArray(rng) && rng.length >= 1) {
@@ -4101,17 +4119,23 @@ function buildDynamicDocStructure(rawPayload, parsed) {
               if (!docPages[normKey] || startP < docPages[normKey]) {
                 docPages[normKey] = startP;
               }
-              if (normKey === "invoice") docPages["commercial_invoice"] = startP;
-              if (normKey === "bl") docPages["bill_of_lading"] = startP;
-              if (normKey === "insurance") docPages["marine_cargo_insurance"] = startP;
-              if (normKey === "coo") docPages["certificate_of_origin"] = startP;
+              if (normKey === "invoice") docPages["commercial_invoice"] = docPages[normKey];
+              if (normKey === "bl") docPages["bill_of_lading"] = docPages[normKey];
+              if (normKey === "insurance") docPages["marine_cargo_insurance"] = docPages[normKey];
+              if (normKey === "coo") docPages["certificate_of_origin"] = docPages[normKey];
+
+              for (var cp = startP; cp <= endP; cp++) {
+                coveredPages[cp] = normKey;
+              }
 
               if (!seenPages[startP]) {
                 seenPages[startP] = true;
+                var shortLabel = toShortDocLabel(normKey, typeName);
                 var koTitle = toKoreanDocTitle(normKey, typeName);
                 sectionList.push({
                   page: startP,
-                  label: koTitle + " (p." + startP + ")",
+                  endPage: endP,
+                  label: shortLabel + " (p." + startP + ")",
                   title: koTitle + (endP > startP ? (" (" + startP + "~" + endP + "p)") : (" (" + startP + "p)"))
                 });
               }
@@ -4135,16 +4159,20 @@ function buildDynamicDocStructure(rawPayload, parsed) {
           if (!docPages[nKey] || s.page < docPages[nKey]) {
             docPages[nKey] = s.page;
           }
-          if (nKey === "invoice") docPages["commercial_invoice"] = s.page;
-          if (nKey === "bl") docPages["bill_of_lading"] = s.page;
-          if (nKey === "insurance") docPages["marine_cargo_insurance"] = s.page;
+          if (nKey === "invoice") docPages["commercial_invoice"] = docPages[nKey];
+          if (nKey === "bl") docPages["bill_of_lading"] = docPages[nKey];
+          if (nKey === "insurance") docPages["marine_cargo_insurance"] = docPages[nKey];
+          if (nKey === "coo") docPages["certificate_of_origin"] = docPages[nKey];
 
-          if (!seenPages[s.page]) {
+          if (!seenPages[s.page] && !coveredPages[s.page]) {
             seenPages[s.page] = true;
+            coveredPages[s.page] = nKey;
+            var shortT = toShortDocLabel(nKey, dk);
             var koT = toKoreanDocTitle(nKey, dk);
             sectionList.push({
               page: s.page,
-              label: koT + " (p." + s.page + ")",
+              endPage: s.page,
+              label: shortT + " (p." + s.page + ")",
               title: koT + " (" + s.page + "p)"
             });
           }
@@ -5720,7 +5748,8 @@ function renderQuickNavTabs() {
 
   var html = "";
   sections.forEach(function (sec) {
-    html += '<button type="button" class="quick-doc-btn" data-page="' + sec.page + '" title="' + escapeHtml(sec.title) + '">';
+    var endAttr = sec.endPage ? (' data-end-page="' + sec.endPage + '"') : "";
+    html += '<button type="button" class="quick-doc-btn" data-page="' + sec.page + '"' + endAttr + ' title="' + escapeHtml(sec.title) + '">';
     html += '<i class="bi bi-file-earmark-text"></i> ' + escapeHtml(sec.label);
     html += '</button>';
   });
@@ -5757,7 +5786,9 @@ function renderViewerPage(pageNum, targetBox, targetLabel) {
     || [];
   var currentSecTitle = "서류 페이지 " + pageNum;
   for (var i = 0; i < allSections.length; i++) {
-    if (allSections[i].page === pageNum) {
+    var secStart = allSections[i].page;
+    var secEnd = allSections[i].endPage || secStart;
+    if (pageNum >= secStart && pageNum <= secEnd) {
       currentSecTitle = allSections[i].title;
       break;
     }
@@ -5774,8 +5805,9 @@ function renderViewerPage(pageNum, targetBox, targetLabel) {
   if (els.docQuickNav) {
     var qBtns = els.docQuickNav.querySelectorAll(".quick-doc-btn");
     qBtns.forEach(function (b) {
-      var p = parseInt(b.getAttribute("data-page"), 10);
-      if (p === pageNum) b.classList.add("active");
+      var pStart = parseInt(b.getAttribute("data-page"), 10);
+      var pEnd = parseInt(b.getAttribute("data-end-page"), 10) || pStart;
+      if (pageNum >= pStart && pageNum <= pEnd) b.classList.add("active");
       else b.classList.remove("active");
     });
   }
@@ -6004,14 +6036,14 @@ function renderHighlightLayer(pageNum) {
  */
 function normalizeDocType(docType) {
   if (!docType) return "";
-  var d = String(docType).toLowerCase();
-  if (d === "commercial_invoice" || d === "inv" || d === "invoice") return "invoice";
-  if (d === "bill_of_lading" || d === "bl") return "bl";
-  if (d === "marine_cargo_insurance" || d === "ins" || d === "insurance") return "insurance";
-  if (d === "certificate_of_origin" || d === "coo") return "coo";
-  if (d === "packing" || d === "pack" || d === "pk" || d === "packing_list") return "packing_list";
-  if (d === "lc" || d === "letter_of_credit") return "lc";
-  if (d === "other_document" || d === "other" || d === "notice") return "other_document";
+  var d = String(docType).toLowerCase().trim();
+  if (d === "commercial_invoice" || d === "inv" || d === "invoice" || d.indexOf("송장") >= 0 || d.indexOf("invoice") >= 0) return "invoice";
+  if (d === "bill_of_lading" || d === "bl" || d === "b/l" || d.indexOf("선하증권") >= 0 || d.indexOf("lading") >= 0) return "bl";
+  if (d === "marine_cargo_insurance" || d === "ins" || d === "insurance" || d.indexOf("보험") >= 0 || d.indexOf("insurance") >= 0) return "insurance";
+  if (d === "certificate_of_origin" || d === "coo" || d === "c/o" || d.indexOf("원산지") >= 0 || d.indexOf("origin") >= 0) return "coo";
+  if (d === "packing" || d === "pack" || d === "pk" || d === "packing_list" || d.indexOf("패킹") >= 0 || d.indexOf("포장") >= 0 || d.indexOf("packing") >= 0) return "packing_list";
+  if (d === "lc" || d === "l/c" || d === "letter_of_credit" || d.indexOf("신용장") >= 0 || d.indexOf("credit") >= 0) return "lc";
+  if (d === "other_document" || d === "other" || d === "notice" || d === "arrival_notice" || d.indexOf("기타") >= 0 || d.indexOf("통지") >= 0) return "other_document";
   return d;
 }
 

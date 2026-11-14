@@ -4569,7 +4569,7 @@ async function saveInspectionToSupabase(file, storagePath, pdfUrl, parsed, final
         reliability_grade: ocrRel.grade,
         ocr_status: ocrRel.statusText,
         model: finalJob.model || (CONFIG && CONFIG.agentId) || "agt_hYy33EbPU93zggAb6W9z3G",
-        config_id: configId || (CONFIG && CONFIG.configId) || "17",
+        config_id: configId || (CONFIG && CONFIG.configId) || "19",
         total_tokens: tokens,
         warning_count: warningCount
       },

@@ -12,6 +12,11 @@ var currentActiveSampleIndex = null;
 var supabaseClient = null;
 var currentCustomPdfUrl = null;
 var currentExtractDocMap = {};
+var selectedFileBuffer = null;
+var activeStorageUploadPromise = null;
+var activeStorageUploadFileRef = null;
+var currentUploadedStorageInfo = null;
+var currentDbRecordId = null;
 
 /* ==========================================================================
    Evidence Field Korean Translation Map (Upstage Studio Agent v14 규격 준수)
@@ -1110,6 +1115,11 @@ function clearResult() {
 
 function clearAll() {
   selectedFile = null;
+  selectedFileBuffer = null;
+  activeStorageUploadPromise = null;
+  activeStorageUploadFileRef = null;
+  currentUploadedStorageInfo = null;
+  currentDbRecordId = null;
   currentCustomPdfUrl = null;
   currentActiveSampleIndex = null;
   if (docViewerState) {
@@ -1353,11 +1363,16 @@ function enrichEvidenceWithOcrCoordinates(extractResult, structuredResult) {
         }
       }
 
+      var matchedConf = extractConfidencePercent(matchedVal);
+
       if (matchedVal) {
         var src = convertOcrLocationToBox(matchedVal);
         if (src) {
           docEv.source = src;
         }
+      }
+      if (matchedConf != null) {
+        docEv.confidence = matchedConf;
       }
 
       if (isFilePresence) {
@@ -1367,13 +1382,15 @@ function enrichEvidenceWithOcrCoordinates(extractResult, structuredResult) {
           field_name: "document_type",
           label: docNameStr,
           value: "present",
-          source: docEv.source || null
+          source: docEv.source || null,
+          confidence: docEv.confidence != null ? docEv.confidence : null
         };
       } else {
         crDocMap[docKey] = {
           field_name: fName,
           value: docEv.value,
-          source: docEv.source || null
+          source: docEv.source || null,
+          confidence: docEv.confidence != null ? docEv.confidence : null
         };
       }
     });
@@ -1390,7 +1407,7 @@ function enrichEvidenceWithOcrCoordinates(extractResult, structuredResult) {
     structuredResult.check_results = generatedCheckResults;
   }
 
-  // 3. document_extract_evidence 순회 및 source 주입
+  // 3. document_extract_evidence 순회 및 source + confidence 주입
   if (structuredResult.document_extract_evidence) {
     Object.keys(structuredResult.document_extract_evidence).forEach(function (docKey) {
       var docGroup = structuredResult.document_extract_evidence[docKey];
@@ -1406,10 +1423,372 @@ function enrichEvidenceWithOcrCoordinates(extractResult, structuredResult) {
         if (matchedVal) {
           var src = convertOcrLocationToBox(matchedVal);
           if (src) item.source = src;
+          var conf = extractConfidencePercent(matchedVal);
+          if (conf != null) item.confidence = conf;
         }
       });
     });
   }
+}
+
+/**
+ * 🌟 Upstage Information Extract 필드 객체에서 신뢰도(XX%) 정수 추출 헬퍼
+ */
+function extractConfidencePercent(valObj) {
+  if (!valObj) return null;
+  if (typeof valObj === "number") {
+    var rawNum = valObj > 1 ? valObj : valObj * 100;
+    return Math.max(1, Math.min(100, Math.round(rawNum)));
+  }
+  if (Array.isArray(valObj)) {
+    var scores = [];
+    valObj.forEach(function (row) {
+      if (!row || typeof row !== "object") return;
+      var c = extractConfidencePercent(row);
+      if (c != null) {
+        scores.push(c);
+      } else {
+        Object.keys(row).forEach(function (k) {
+          var subC = extractConfidencePercent(row[k]);
+          if (subC != null) scores.push(subC);
+        });
+      }
+    });
+    if (scores.length > 0) {
+      var sum = scores.reduce(function (a, b) { return a + b; }, 0);
+      return Math.round(sum / scores.length);
+    }
+    return null;
+  }
+  if (typeof valObj === "object") {
+    var cs = valObj.confidence_score != null ? valObj.confidence_score :
+             (valObj.confidence != null && typeof valObj.confidence === "number" ? valObj.confidence :
+             (valObj.ocr_reliability_score != null ? valObj.ocr_reliability_score : null));
+    if (typeof cs === "number" && !isNaN(cs)) {
+      var pct = cs > 1 ? cs : cs * 100;
+      return Math.max(1, Math.min(100, Math.round(pct)));
+    }
+    if (typeof valObj.confidence === "string") {
+      var cStr = valObj.confidence.toLowerCase().trim();
+      var numMatch = cStr.match(/(\d+(?:\.\d+)?)\s*%?/);
+      if (numMatch) {
+        var n = parseFloat(numMatch[1]);
+        if (!isNaN(n)) return Math.max(1, Math.min(100, Math.round(n > 1 ? n : n * 100)));
+      }
+    }
+  }
+  return null;
+}
+
+var CHECK_ITEM_TO_SCHEMA_FIELDS = {
+  file_presence: ["document_type", "document_title"],
+  required_documents_presence: ["required_documents.document_name", "document_type", "document_title"],
+  lc_number: ["lc_number", "related_lc_number", "reference_number"],
+  lc_no: ["lc_number", "related_lc_number"],
+  invoice_number: ["invoice_number", "related_invoice_number", "reference_number"],
+  invoice_no: ["invoice_number", "related_invoice_number"],
+  bl_number: ["bl_number", "related_bl_number", "reference_number"],
+  bl_no: ["bl_number", "related_bl_number"],
+  packing_list_number: ["packing_list_number", "invoice_number", "reference_number"],
+  policy_certificate_number: ["policy_certificate_number", "reference_number"],
+  insurance_policy_number: ["policy_certificate_number"],
+  certificate_number: ["certificate_number", "reference_number"],
+  coo_number: ["certificate_number"],
+  exporter_shipper: ["beneficiary_name", "seller_name", "shipper_name", "exporter_name", "assured_name", "issuer_or_sender_name"],
+  importer_consignee: ["applicant_name", "buyer_name", "consignee_name", "assured_name", "receiver_or_beneficiary_name"],
+  goods_description: ["goods_summary", "line_items.product_name", "cargo_details.cargo_description", "goods_description"],
+  package_count: ["total_package_count", "cargo_details.package_count", "line_items.package_count", "package_count", "line_items.quantity"],
+  package_count_consistency: ["total_package_count", "cargo_details.package_count", "line_items.package_count", "package_count"],
+  gross_weight: ["total_gross_weight", "cargo_details.gross_weight", "line_items.gross_weight", "gross_weight"],
+  gross_weight_consistency: ["total_gross_weight", "cargo_details.gross_weight", "line_items.gross_weight", "gross_weight"],
+  measurement_cbm: ["total_measurement_cbm", "cargo_details.measurement_cbm", "line_items.measurement_cbm", "measurement_cbm"],
+  measurement_cbm_consistency: ["total_measurement_cbm", "cargo_details.measurement_cbm", "line_items.measurement_cbm", "measurement_cbm"],
+  port_of_loading: ["port_of_loading"],
+  port_of_discharge: ["port_of_discharge"],
+  vessel_voyage: ["vessel_name", "voyage_number"],
+  invoice_amount_vs_lc_amount: ["credit_amount", "total_amount", "insured_amount", "amount", "line_items.line_amount"],
+  insurance_amount_vs_lc_requirement: ["required_documents.document_requirement_text", "total_amount", "insured_amount", "credit_amount"],
+  country_of_origin: ["country_of_origin", "origin_criterion", "goods_summary", "line_items.product_name"],
+  hs_code: ["hs_code", "line_items.hs_code", "goods_summary", "cargo_details.cargo_description"],
+  hs_code_consistency: ["hs_code", "line_items.hs_code", "goods_summary", "cargo_details.cargo_description"],
+  bl_shipment_date_vs_latest_shipment: ["latest_shipment_date", "shipment_date", "on_board_date"],
+  insurance_policy_issue_date_vs_shipment_date: ["issue_date", "shipment_date", "on_board_date"],
+  date_flow_timeline: ["issue_date", "invoice_date", "packing_list_date", "shipment_date", "on_board_date", "document_date"],
+  lc_issue_date: ["issue_date"],
+  invoice_date: ["invoice_date"],
+  packing_list_date: ["packing_list_date"],
+  bl_shipment_date: ["shipment_date"],
+  bl_on_board_date: ["on_board_date"],
+  latest_shipment_date: ["latest_shipment_date"],
+  insurance_policy_issue_date: ["issue_date"],
+  certificate_issue_date: ["issue_date"]
+};
+
+function findExtractDocAddValsGlobal(docKey) {
+  if (!currentExtractDocMap || !docKey) return null;
+  var rawKey = String(docKey || "").toLowerCase().trim();
+  var normKey = typeof normalizeToStandardDocKey === "function"
+    ? (normalizeToStandardDocKey(rawKey) || (typeof normalizeDocType === "function" ? normalizeDocType(rawKey) : rawKey))
+    : rawKey;
+
+  if (currentExtractDocMap[normKey]) return currentExtractDocMap[normKey];
+  if (currentExtractDocMap[rawKey]) return currentExtractDocMap[rawKey];
+
+  var aliases = {
+    lc: ["lc", "letter_of_credit", "letterofcredit"],
+    commercial_invoice: ["commercial_invoice", "invoice", "commercialinvoice"],
+    bill_of_lading: ["bill_of_lading", "bl", "billoflading"],
+    packing_list: ["packing_list", "packinglist", "packing"],
+    marine_cargo_insurance: ["marine_cargo_insurance", "insurance", "marinecargoinsurance"],
+    certificate_of_origin: ["certificate_of_origin", "coo", "certificateoforigin"],
+    other_document: ["other_document", "other", "otherdocument"]
+  };
+
+  var group = aliases[normKey] || [normKey, rawKey];
+  for (var i = 0; i < group.length; i++) {
+    if (currentExtractDocMap[group[i]]) return currentExtractDocMap[group[i]];
+  }
+  return null;
+}
+
+function lookupConfidenceInAddVals(addVals, fieldPath, targetValue) {
+  if (!addVals || !fieldPath) return null;
+  var normTarget = targetValue != null ? String(targetValue).toLowerCase().replace(/[\s,]+/g, " ").trim() : "";
+
+  if (fieldPath.indexOf(".") >= 0) {
+    var parts = fieldPath.split(".");
+    var tblName = parts[0];
+    var colName = parts[1];
+    var rows = Array.isArray(addVals[fieldPath]) ? addVals[fieldPath] : (Array.isArray(addVals[tblName]) ? addVals[tblName] : null);
+    if (rows && rows.length > 0) {
+      if (normTarget) {
+        for (var i = 0; i < rows.length; i++) {
+          var r = rows[i];
+          var cell = (r && typeof r === "object" && colName in r) ? r[colName] : r;
+          var cellVal = (cell && typeof cell === "object") ? (cell._value != null ? cell._value : cell.value) : cell;
+          if (cellVal != null) {
+            var normCell = String(cellVal).toLowerCase().replace(/[\s,]+/g, " ").trim();
+            if (normCell === normTarget || (normTarget.length >= 3 && normCell.indexOf(normTarget) >= 0) || (normCell.length >= 3 && normTarget.indexOf(normCell) >= 0)) {
+              var cMatch = extractConfidencePercent(cell);
+              if (cMatch != null) return cMatch;
+            }
+          }
+        }
+      }
+      var colScores = [];
+      rows.forEach(function (r) {
+        var cell = (r && typeof r === "object" && colName in r) ? r[colName] : r;
+        var c = extractConfidencePercent(cell);
+        if (c != null) colScores.push(c);
+      });
+      if (colScores.length > 0) {
+        var sum = colScores.reduce(function (a, b) { return a + b; }, 0);
+        return Math.round(sum / colScores.length);
+      }
+    }
+    return null;
+  }
+
+  var directObj = addVals[fieldPath];
+  if (directObj) {
+    var cDirect = extractConfidencePercent(directObj);
+    if (cDirect != null) return cDirect;
+  }
+  return null;
+}
+
+/**
+ * 🌟 항목(checkItemKey) + 서류(docType) + 셀 표시값(cellValue) 기반 Extract 신뢰도(XX%) 산출
+ */
+function getExtractConfidencePercent(checkItemKey, docType, cellValue, fieldNameHint) {
+  var stdDoc = (typeof normalizeToStandardDocKey === "function" && docType)
+    ? (normalizeToStandardDocKey(docType) || docType)
+    : docType;
+
+  // 1순위: getEvidence 결과에 이미 매핑된 confidence 확인
+  if (checkItemKey && docType && typeof getEvidence === "function") {
+    var evDoc = getEvidence(checkItemKey, docType);
+    if (evDoc && typeof evDoc.confidence === "number") {
+      return evDoc.confidence;
+    }
+    if (evDoc && evDoc.field_name && !fieldNameHint) {
+      fieldNameHint = evDoc.field_name;
+    }
+  }
+
+  // 2순위: currentExtractDocMap[docType]에서 필드명/후보 필드 매칭
+  var addVals = stdDoc ? findExtractDocAddValsGlobal(stdDoc) : null;
+  var candidateFields = [];
+  if (fieldNameHint) candidateFields.push(fieldNameHint);
+  if (checkItemKey && CHECK_ITEM_TO_SCHEMA_FIELDS[checkItemKey]) {
+    CHECK_ITEM_TO_SCHEMA_FIELDS[checkItemKey].forEach(function (f) {
+      if (candidateFields.indexOf(f) === -1) candidateFields.push(f);
+    });
+  }
+  if (checkItemKey && candidateFields.indexOf(checkItemKey) === -1) {
+    candidateFields.push(checkItemKey);
+  }
+
+  if (addVals) {
+    for (var i = 0; i < candidateFields.length; i++) {
+      var conf = lookupConfidenceInAddVals(addVals, candidateFields[i], cellValue);
+      if (conf != null) return conf;
+    }
+
+    // 3순위: 셀 값(cellValue)과 일치하는 필드를 currentExtractDocMap[docType] 전체에서 역탐색
+    if (hasMeaningfulValue(cellValue) && !isNegationOrStatusValue(cellValue)) {
+      var normTarget = String(cellValue).toLowerCase().replace(/[\s,]+/g, " ").trim();
+      var keys = Object.keys(addVals);
+      for (var kIdx = 0; kIdx < keys.length; kIdx++) {
+        var k = keys[kIdx];
+        if (k === "page_ranges") continue;
+        var fObj = addVals[k];
+        if (Array.isArray(fObj)) {
+          for (var rIdx = 0; rIdx < fObj.length; rIdx++) {
+            var rowObj = fObj[rIdx];
+            if (rowObj && typeof rowObj === "object") {
+              var subKeys = Object.keys(rowObj);
+              for (var sIdx = 0; sIdx < subKeys.length; sIdx++) {
+                var subCell = rowObj[subKeys[sIdx]];
+                var subVal = (subCell && typeof subCell === "object") ? (subCell._value != null ? subCell._value : subCell.value) : subCell;
+                if (subVal != null) {
+                  var normSub = String(subVal).toLowerCase().replace(/[\s,]+/g, " ").trim();
+                  if (normSub === normTarget || (normTarget.length >= 4 && normSub.indexOf(normTarget) >= 0) || (normSub.length >= 4 && normTarget.indexOf(normSub) >= 0)) {
+                    var cSub = extractConfidencePercent(subCell);
+                    if (cSub != null) return cSub;
+                  }
+                }
+              }
+            }
+          }
+        } else if (fObj && typeof fObj === "object") {
+          var fVal = fObj._value != null ? fObj._value : fObj.value;
+          if (fVal != null) {
+            var normF = String(fVal).toLowerCase().replace(/[\s,]+/g, " ").trim();
+            if (normF === normTarget || (normTarget.length >= 4 && normF.indexOf(normTarget) >= 0) || (normF.length >= 4 && normTarget.indexOf(normF) >= 0)) {
+              var cF = extractConfidencePercent(fObj);
+              if (cF != null) return cF;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // docType이 지정되지 않은 경우(예: Document Keys 또는 Date Timeline), 전체 문서 맵에서 후보 필드 검색
+  if (!addVals && currentExtractDocMap) {
+    var allDocKeys = Object.keys(currentExtractDocMap);
+    for (var dIdx = 0; dIdx < allDocKeys.length; dIdx++) {
+      var dMap = currentExtractDocMap[allDocKeys[dIdx]];
+      for (var cIdx = 0; cIdx < candidateFields.length; cIdx++) {
+        var cFound = lookupConfidenceInAddVals(dMap, candidateFields[cIdx], cellValue);
+        if (cFound != null) return cFound;
+      }
+    }
+  }
+
+  // 4순위: 서류 단위 평균 신뢰도 또는 structured.document_confidence_summary 폴백
+  if (addVals) {
+    var allScores = [];
+    Object.keys(addVals).forEach(function (k) {
+      if (k === "page_ranges") return;
+      var c = extractConfidencePercent(addVals[k]);
+      if (c != null) allScores.push(c);
+    });
+    if (allScores.length > 0) {
+      var total = allScores.reduce(function (a, b) { return a + b; }, 0);
+      return Math.round(total / allScores.length);
+    }
+  }
+
+  var structured = window.currentNormalizedData || (currentRawPayload && currentRawPayload.structured_result);
+  if (structured && structured.document_confidence_summary && stdDoc) {
+    var docSummary = structured.document_confidence_summary[stdDoc];
+    if (docSummary && typeof docSummary.ocr_reliability_score === "number") {
+      return Math.max(1, Math.min(100, Math.round(docSummary.ocr_reliability_score)));
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 🌟 마우스 오버 시 즉시 표시되는 Extract 신뢰도(XX%) 플로팅 툴팁 컨트롤러
+ */
+function initExtractConfidenceTooltip() {
+  if (document.getElementById("extractConfFloatingTooltip")) return;
+
+  var tipEl = document.createElement("div");
+  tipEl.id = "extractConfFloatingTooltip";
+  tipEl.className = "extract-conf-floating-tooltip";
+  tipEl.style.display = "none";
+  document.body.appendChild(tipEl);
+
+  var activeTarget = null;
+
+  function updatePosition(clientX, clientY, targetRect) {
+    var pad = 12;
+    var tipW = tipEl.offsetWidth || 220;
+    var tipH = tipEl.offsetHeight || 56;
+    var left = targetRect ? (targetRect.left + targetRect.width / 2 - tipW / 2) : (clientX - tipW / 2);
+    var top = targetRect ? (targetRect.top - tipH - 10) : (clientY - tipH - 14);
+
+    if (left < pad) left = pad;
+    if (left + tipW > window.innerWidth - pad) left = window.innerWidth - tipW - pad;
+    if (top < pad) {
+      top = targetRect ? (targetRect.bottom + 10) : (clientY + 18);
+    }
+
+    tipEl.style.left = Math.round(left) + "px";
+    tipEl.style.top = Math.round(top) + "px";
+  }
+
+  document.addEventListener("mouseover", function (e) {
+    var el = e.target && e.target.closest ? e.target.closest("[data-confidence]") : null;
+    if (!el) {
+      if (activeTarget) {
+        activeTarget = null;
+        tipEl.style.display = "none";
+      }
+      return;
+    }
+
+    var confVal = parseInt(el.getAttribute("data-confidence"), 10);
+    if (isNaN(confVal)) return;
+
+    activeTarget = el;
+    var subText = el.getAttribute("data-tooltip-sub") || "";
+    var gradeClass = confVal >= 95 ? "conf-high" : (confVal >= 80 ? "conf-med" : "conf-low");
+    var gradeDot = confVal >= 95 ? "🟢" : (confVal >= 80 ? "🟡" : "🔴");
+
+    var inner = '<div class="extract-conf-main">' +
+      '<span class="extract-conf-dot">' + gradeDot + '</span>' +
+      '<span class="extract-conf-label">Extract 신뢰도</span>' +
+      '<span class="extract-conf-badge ' + gradeClass + '">' + confVal + '%</span>' +
+      '</div>';
+    if (subText) {
+      inner += '<div class="extract-conf-sub">' + escapeHtml(subText) + '</div>';
+    }
+
+    tipEl.innerHTML = inner;
+    tipEl.style.display = "block";
+    updatePosition(e.clientX, e.clientY, el.getBoundingClientRect());
+  });
+
+  document.addEventListener("mouseout", function (e) {
+    if (!activeTarget) return;
+    var related = e.relatedTarget;
+    if (related && activeTarget.contains(related)) return;
+    activeTarget = null;
+    tipEl.style.display = "none";
+  });
+
+  window.addEventListener("scroll", function () {
+    if (activeTarget) {
+      activeTarget = null;
+      tipEl.style.display = "none";
+    }
+  }, true);
 }
 
 /**
@@ -1907,10 +2286,13 @@ function renderDocumentKeys(documentKeys, structured, rawSource) {
     var dKey = simplifyKeyName(k);
     var cVal = cleanText(val);
     var isHs = (k === "hs_code" || k === "hscode");
-    var tooltip = isHs
+    var subTip = isHs
       ? "클릭하여 원본 서류의 HS Code 위치로 이동 및 하이라이트"
       : "클릭하여 원본 서류의 해당 번호 위치로 이동 및 하이라이트";
-    html += '<div class="kv-item clickable-key" data-key="' + escapeHtml(isHs ? "hs_code" : k) + '" title="' + escapeHtml(tooltip) + '">';
+    var confPct = getExtractConfidencePercent(isHs ? "hs_code" : k, null, cVal, isHs ? "hs_code" : k);
+    var fullTip = (confPct != null ? "Extract 신뢰도: " + confPct + "% · " : "") + subTip;
+    var confAttr = confPct != null ? (' data-confidence="' + confPct + '" data-tooltip-sub="' + escapeHtml(subTip) + '"') : "";
+    html += '<div class="kv-item clickable-key" data-key="' + escapeHtml(isHs ? "hs_code" : k) + '"' + confAttr + ' title="' + escapeHtml(fullTip) + '">';
     html += '<span class="kv-key">' + escapeHtml(dKey) + ' :</span>';
     html += '<span class="kv-value">' + escapeHtml(cVal || "-") + '</span>';
     html += '</div>';
@@ -2033,7 +2415,12 @@ function renderDateTimeline(dateChecks) {
       continue;
     }
 
-    html += '<div class="doc-box">';
+    var dateConf = getExtractConfidencePercent(item.key, null, value, item.key);
+    var dateSub = item.label + ": " + value;
+    var dateTitle = (dateConf != null ? "Extract 신뢰도: " + dateConf + "% · " : "") + dateSub;
+    var dateConfAttr = dateConf != null ? (' data-confidence="' + dateConf + '" data-tooltip-sub="' + escapeHtml(dateSub) + '"') : "";
+
+    html += '<div class="doc-box"' + dateConfAttr + ' title="' + escapeHtml(dateTitle) + '">';
     html += '<div class="doc-box-label">' + escapeHtml(item.label) + '</div>';
     html += '<div class="doc-box-val">' + escapeHtml(value) + '</div>';
     html += '</div>';
@@ -2094,33 +2481,46 @@ function buildComparisonCellInfo(itemKey, docKey, docTitle, rawVal) {
 
   // 3. Highlightable evidence with valid BBox
   var isCorrupted = String(effectiveVal).indexOf("?") >= 0;
+  var confPct = getExtractConfidencePercent(itemKey, docKey, effectiveVal);
+
   if (hasEvidenceData) {
     if (evidenceDoc && canHighlight(evidenceDoc, docKey, itemKey)) {
       var targetInfo = getEvidenceTarget(currentActiveSampleIndex, docKey, evidenceDoc, itemKey);
       var pNum = (targetInfo && targetInfo.page) ? targetInfo.page : 1;
-      var tip = isCorrupted
+      var subTip = isCorrupted
         ? "클릭 시 " + docTitle + " 위치 확인 (p." + pNum + ") [판독 주의]"
         : "클릭 시 " + docTitle + " 위치 확인 (p." + pNum + ")";
+      var tip = (confPct != null ? "Extract 신뢰도: " + confPct + "% · " : "") + subTip;
       return {
         canClick: true,
         cellClass: "clickable-cell has-evidence" + (isCorrupted ? " cell-ocr-warn" : ""),
         tooltip: tip,
+        tooltipSub: subTip,
+        confidence: confPct,
         htmlVal: formatTableCellHtml(effectiveVal)
       };
     } else {
+      var noLocSub = "원문 위치 정보 없음 (값: " + effectiveVal + ")";
+      var noLocTip = (confPct != null ? "Extract 신뢰도: " + confPct + "% · " : "") + noLocSub;
       return {
         canClick: false,
         cellClass: "non-clickable-cell no-location" + (isCorrupted ? " cell-ocr-warn" : ""),
-        tooltip: "원문 위치 정보 없음 (값: " + effectiveVal + ")",
+        tooltip: noLocTip,
+        tooltipSub: noLocSub,
+        confidence: confPct,
         htmlVal: formatTableCellHtml(effectiveVal)
       };
     }
   }
 
+  var defSub = "클릭 시 " + docTitle + " 위치 확인";
+  var defTip = (confPct != null ? "Extract 신뢰도: " + confPct + "% · " : "") + defSub;
   return {
     canClick: true,
     cellClass: "clickable-cell",
-    tooltip: "클릭 시 " + docTitle + " 위치 확인",
+    tooltip: defTip,
+    tooltipSub: defSub,
+    confidence: confPct,
     htmlVal: formatTableCellHtml(effectiveVal)
   };
 }
@@ -2282,7 +2682,10 @@ function renderComparisonTable(rows) {
 
       docCols.forEach(function (d) {
         var cInfo = buildComparisonCellInfo(row.check_item, d.key, d.title, d.val);
-        html += '<td class="' + cInfo.cellClass + '" data-check-item="' + escapeHtml(row.check_item) + '" data-doc="' + d.key + '" title="' + escapeHtml(cInfo.tooltip) + '">' + cInfo.htmlVal + '</td>';
+        var confAttr = cInfo.confidence != null
+          ? (' data-confidence="' + cInfo.confidence + '" data-tooltip-sub="' + escapeHtml(cInfo.tooltipSub || "") + '"')
+          : "";
+        html += '<td class="' + cInfo.cellClass + '" data-check-item="' + escapeHtml(row.check_item) + '" data-doc="' + d.key + '"' + confAttr + ' title="' + escapeHtml(cInfo.tooltip) + '">' + cInfo.htmlVal + '</td>';
       });
 
       html += '</tr>';
@@ -2297,7 +2700,10 @@ function renderComparisonTable(rows) {
 
       docCols.forEach(function (d) {
         var cInfo = buildComparisonCellInfo(row.check_item, d.key, d.label, d.val);
-        cardsHtml += '<div class="mobile-doc-item ' + cInfo.cellClass + '" data-check-item="' + escapeHtml(row.check_item) + '" data-doc="' + d.key + '" title="' + escapeHtml(cInfo.tooltip) + '">';
+        var mConfAttr = cInfo.confidence != null
+          ? (' data-confidence="' + cInfo.confidence + '" data-tooltip-sub="' + escapeHtml(cInfo.tooltipSub || "") + '"')
+          : "";
+        cardsHtml += '<div class="mobile-doc-item ' + cInfo.cellClass + '" data-check-item="' + escapeHtml(row.check_item) + '" data-doc="' + d.key + '"' + mConfAttr + ' title="' + escapeHtml(cInfo.tooltip) + '">';
         cardsHtml += '<span class="mobile-doc-tag">' + escapeHtml(d.label) + '</span>';
         cardsHtml += '<div class="mobile-doc-val-wrap">' + cInfo.htmlVal + '</div>';
         cardsHtml += '</div>';
@@ -2723,16 +3129,19 @@ function selectChecklistTab(docKey) {
     }
 
     var itemClass = "checklist-item" + stateClass + (pageNum > 0 ? " clickable-checklist-item" : "");
-    var rowTooltip = pageNum > 0 ? "클릭 시 원본 PDF (p." + pageNum + ") 위치로 이동" : "";
+    var rowSubTip = pageNum > 0 ? "클릭 시 원본 PDF (p." + pageNum + ") 위치로 이동" : titleText;
+    var chkConf = getExtractConfidencePercent(item.check_item, docKey, obsVal || detailText, item.check_item);
+    var rowTooltip = (chkConf != null ? "Extract 신뢰도: " + chkConf + "% · " : "") + rowSubTip;
+    var chkConfAttr = chkConf != null ? (' data-confidence="' + chkConf + '" data-tooltip-sub="' + escapeHtml(rowSubTip) + '"') : "";
 
-    html += '<div class="' + itemClass + '" data-doc="' + escapeHtml(docKey) + '" data-idx="' + i + '" title="' + escapeHtml(rowTooltip) + '">';
+    html += '<div class="' + itemClass + '" data-doc="' + escapeHtml(docKey) + '" data-idx="' + i + '"' + chkConfAttr + ' title="' + escapeHtml(rowTooltip) + '">';
     html += '<div class="checklist-item-left">';
     html += '<span class="checklist-item-title">' + escapeHtml(titleText) + '</span>';
     if (detailText) {
       html += '<span class="' + chipClass + '" title="판정 세부">' + chipIcon + escapeHtml(detailText) + '</span>';
     }
     if (obsVal) {
-      html += '<div class="checklist-observed-box">';
+      html += '<div class="checklist-observed-box"' + chkConfAttr + '>';
       html += '<span class="checklist-observed-label"><i class="bi bi-tag-fill"></i> 추출값:</span>';
       html += '<span class="checklist-observed-val">' + escapeHtml(obsVal) + '</span>';
       html += '</div>';
@@ -3000,11 +3409,14 @@ function uploadFile(apiKey, file) {
   var safeFilename = sanitizeUploadFilename(file);
   var createForm = function () {
     var form = new FormData();
+    var sourceBlob = (selectedFileBuffer && file === selectedFile)
+      ? new Blob([selectedFileBuffer], { type: file.type || "application/pdf" })
+      : file;
     try {
-      var safeFile = new File([file], safeFilename, { type: file.type || "application/octet-stream" });
+      var safeFile = new File([sourceBlob], safeFilename, { type: file.type || "application/pdf" });
       form.append("file", safeFile);
     } catch (e) {
-      form.append("file", file, safeFilename);
+      form.append("file", sourceBlob, safeFilename);
     }
     form.append("purpose", (CONFIG && CONFIG.filePurpose) || "user_data");
     return form;
@@ -3301,18 +3713,54 @@ function lookupExistingJob() {
   var apiKey = trimValue(els.apiKey.value);
   var jobId = trimValue(els.lookupJobId ? els.lookupJobId.value : "");
 
+  if (!jobId) {
+    alert("조회할 Job ID (job_... 또는 DB UUID)를 입력하세요.");
+    return;
+  }
+
+  // UUID 형식(Supabase DB 레코드 ID)인 경우 DB에서 즉시 로드
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId) && supabaseClient) {
+    loadInspectionFromDbById(jobId);
+    return;
+  }
+
   if (!apiKey) {
     alert("API Key를 입력하세요.");
     return;
   }
 
-  if (!jobId) {
-    alert("조회할 Job ID (res_...)를 입력하세요.");
-    return;
-  }
-
   clearResult();
   setStatus("Job 조회 중...", "job_id=" + jobId);
+
+  // Supabase DB에 동일 job_id로 저장된 원본 PDF URL이 있는지 병렬 확인
+  if (supabaseClient) {
+    supabaseClient
+      .from("ocr_history")
+      .select("id, file_name, storage_path, pdf_url, api_info")
+      .order("created_at", { ascending: false })
+      .limit(50)
+      .then(function (res) {
+        if (!res.error && Array.isArray(res.data)) {
+          var matchedRec = res.data.find(function (r) {
+            return (r.api_info && r.api_info.job_id === jobId) || r.id === jobId;
+          });
+          if (matchedRec) {
+            currentDbRecordId = matchedRec.id;
+            var bucket = (CONFIG && CONFIG.supabase && CONFIG.supabase.storageBucket) || "ocr-pdfs";
+            var pUrl = (matchedRec.pdf_url || "").trim();
+            if (!pUrl && matchedRec.storage_path) {
+              var pub = supabaseClient.storage.from(bucket).getPublicUrl(matchedRec.storage_path);
+              if (pub && pub.data && pub.data.publicUrl) pUrl = pub.data.publicUrl;
+            }
+            if (pUrl) {
+              currentCustomPdfUrl = pUrl;
+              if (docViewerState) docViewerState.currentDocName = matchedRec.file_name || "DB 저장 서류";
+            }
+          }
+        }
+      })
+      .catch(function () {});
+  }
 
   getJob(apiKey, jobId)
     .then(function (finalJob) {
@@ -3392,44 +3840,138 @@ function initSupabaseClient() {
 }
 
 /**
- * Supabase Storage에 PDF 파일을 안전하게 업로드하는 통합 헬퍼 (재시도 및 ASCII 키 보장)
+ * Supabase Storage에 PDF 파일을 안전하게 업로드하는 통합 헬퍼
+ * - 중복 업로드 방지 (Promise 및 결과 캐싱)
+ * - 태블릿/모바일 ArrayBuffer 메모리 버퍼링으로 장시간 폴링 후에도 스트림 만료 원천 차단
+ * - RLS UPDATE(403) 충돌 방지를 위해 매 시도마다 고유 ASCII 경로 생성 및 upsert: false 적용
+ * - SDK 실패 시 직접 REST POST 폴백 지원
  */
 async function uploadFileToSupabaseStorage(file) {
   if (!supabaseClient || !file) return null;
-  try {
-    var bucket = (CONFIG && CONFIG.supabase && CONFIG.supabase.storageBucket) || "ocr-pdfs";
-    var fileExt = (file.name && file.name.match(/\.[a-zA-Z0-9]+$/) || [".pdf"])[0].toLowerCase();
-    var randomKey = Math.random().toString(36).substring(2, 10);
-    var filePath = "pdfs/" + Date.now() + "_" + randomKey + fileExt;
-    var cType = (file.type && file.type.indexOf("/") >= 0) ? file.type : "application/pdf";
 
-    for (var attempt = 1; attempt <= 3; attempt++) {
-      try {
-        console.log(`[Supabase Storage] 파일 업로드 시도 (${attempt}/3): ${filePath}`);
-        var upRes = await supabaseClient.storage.from(bucket).upload(filePath, file, {
-          contentType: cType,
-          upsert: true
-        });
-
-        if (!upRes.error) {
-          var pub = supabaseClient.storage.from(bucket).getPublicUrl(filePath);
-          var pubUrl = pub && pub.data ? pub.data.publicUrl : null;
-          console.log("[Supabase Storage] 파일 업로드 성공:", pubUrl);
-          return { path: filePath, url: pubUrl };
-        } else {
-          console.warn(`[Supabase Storage] 업로드 실패 (${attempt}/3):`, upRes.error);
-          if (attempt < 3) await new Promise(function (resolve) { setTimeout(resolve, 800 * attempt); });
-        }
-      } catch (innerErr) {
-        console.warn(`[Supabase Storage] 업로드 예외 (${attempt}/3):`, innerErr);
-        if (attempt < 3) await new Promise(function (resolve) { setTimeout(resolve, 800 * attempt); });
-      }
-    }
-    return null;
-  } catch (err) {
-    console.error("[uploadFileToSupabaseStorage] 치명적 오류:", err);
-    return null;
+  // 1. 이미 동일 파일이 업로드 완료된 경우 즉시 반환
+  if (
+    currentUploadedStorageInfo &&
+    currentUploadedStorageInfo.path &&
+    currentUploadedStorageInfo.url &&
+    (currentUploadedStorageInfo.fileRef === file ||
+      (currentUploadedStorageInfo.name === file.name && currentUploadedStorageInfo.size === file.size))
+  ) {
+    return currentUploadedStorageInfo;
   }
+
+  // 2. 동일 파일에 대해 업로드가 진행 중인 경우 기존 Promise 공유 (중복 충돌 방지)
+  if (
+    activeStorageUploadPromise &&
+    (activeStorageUploadFileRef === file ||
+      (activeStorageUploadFileRef && activeStorageUploadFileRef.name === file.name && activeStorageUploadFileRef.size === file.size))
+  ) {
+    return activeStorageUploadPromise;
+  }
+
+  activeStorageUploadFileRef = file;
+  activeStorageUploadPromise = (async function () {
+    try {
+      var bucket = (CONFIG && CONFIG.supabase && CONFIG.supabase.storageBucket) || "ocr-pdfs";
+      var fileExt = (file.name && file.name.match(/\.[a-zA-Z0-9]+$/) || [".pdf"])[0].toLowerCase();
+      var cType = (file.type && file.type.indexOf("/") >= 0) ? file.type : "application/pdf";
+
+      // 태블릿/모바일 파일 핸들 만료 및 한글 파일명 FormData 인코딩 이슈 방지를 위해 순수 Blob 생성
+      var rawBuffer = selectedFileBuffer;
+      if (!rawBuffer && typeof file.arrayBuffer === "function") {
+        try {
+          rawBuffer = await file.arrayBuffer();
+          if (file === selectedFile) {
+            selectedFileBuffer = rawBuffer;
+          }
+        } catch (bufErr) {
+          console.warn("[Supabase Storage] arrayBuffer 변환 경고, 원본 File 사용:", bufErr);
+        }
+      }
+
+      var uploadBody = rawBuffer ? new Blob([rawBuffer], { type: cType }) : file;
+
+      for (var attempt = 1; attempt <= 3; attempt++) {
+        var randomKey = Math.random().toString(36).substring(2, 10);
+        var filePath = "pdfs/" + Date.now() + "_" + attempt + "_" + randomKey + fileExt;
+
+        try {
+          console.log("[Supabase Storage] 파일 업로드 시도 (" + attempt + "/3): " + filePath);
+          var upRes = await supabaseClient.storage.from(bucket).upload(filePath, uploadBody, {
+            contentType: cType,
+            upsert: false
+          });
+
+          if (!upRes.error) {
+            var pub = supabaseClient.storage.from(bucket).getPublicUrl(filePath);
+            var pubUrl = pub && pub.data ? pub.data.publicUrl : null;
+            console.log("[Supabase Storage] 파일 업로드 성공:", pubUrl);
+            var successInfo = {
+              path: filePath,
+              url: pubUrl,
+              fileRef: file,
+              name: file.name || "",
+              size: file.size || 0
+            };
+            currentUploadedStorageInfo = successInfo;
+            if (pubUrl) currentCustomPdfUrl = pubUrl;
+            return successInfo;
+          } else {
+            console.warn("[Supabase Storage] SDK 업로드 실패 (" + attempt + "/3), 직접 REST 업로드 폴백 시도:", upRes.error);
+          }
+        } catch (innerErr) {
+          console.warn("[Supabase Storage] SDK 업로드 예외 (" + attempt + "/3):", innerErr);
+        }
+
+        // SDK 실패 시 Direct Fetch POST 폴백 (모바일 FormData 이슈 우회)
+        if (CONFIG && CONFIG.supabase && CONFIG.supabase.url && CONFIG.supabase.anonKey) {
+          try {
+            var fallbackPath = "pdfs/" + Date.now() + "_fb" + attempt + "_" + Math.random().toString(36).substring(2, 8) + fileExt;
+            var directUrl = CONFIG.supabase.url.replace(/\/$/, "") + "/storage/v1/object/" + bucket + "/" + fallbackPath;
+            var directRes = await fetch(directUrl, {
+              method: "POST",
+              headers: {
+                "apikey": CONFIG.supabase.anonKey,
+                "Authorization": "Bearer " + CONFIG.supabase.anonKey,
+                "Content-Type": cType,
+                "x-upsert": "false"
+              },
+              body: uploadBody
+            });
+            if (directRes.ok) {
+              var pubFb = supabaseClient.storage.from(bucket).getPublicUrl(fallbackPath);
+              var pubFbUrl = pubFb && pubFb.data ? pubFb.data.publicUrl : (CONFIG.supabase.url.replace(/\/$/, "") + "/storage/v1/object/public/" + bucket + "/" + fallbackPath);
+              console.log("[Supabase Storage] Direct REST 업로드 성공:", pubFbUrl);
+              var fbInfo = {
+                path: fallbackPath,
+                url: pubFbUrl,
+                fileRef: file,
+                name: file.name || "",
+                size: file.size || 0
+              };
+              currentUploadedStorageInfo = fbInfo;
+              if (pubFbUrl) currentCustomPdfUrl = pubFbUrl;
+              return fbInfo;
+            }
+          } catch (fbErr) {
+            console.warn("[Supabase Storage] Direct REST 폴백 예외 (" + attempt + "/3):", fbErr);
+          }
+        }
+
+        if (attempt < 3) {
+          await new Promise(function (resolve) { setTimeout(resolve, 900 * attempt); });
+        }
+      }
+      return null;
+    } catch (err) {
+      console.error("[uploadFileToSupabaseStorage] 치명적 오류:", err);
+      return null;
+    } finally {
+      activeStorageUploadPromise = null;
+    }
+  })();
+
+  return activeStorageUploadPromise;
 }
 
 /**
@@ -3698,6 +4240,7 @@ async function loadInspectionFromDbById(recordId) {
       }
     }
 
+    currentDbRecordId = data.id;
     currentCustomPdfUrl = pdfUrl || null;
     docViewerState.currentDocName = data.file_name;
 
@@ -3712,6 +4255,7 @@ async function loadInspectionFromDbById(recordId) {
     }
 
     selectedFile = null;
+    selectedFileBuffer = null;
     if (els.fileInput) els.fileInput.value = "";
 
     // Render result -> buildDynamicDocStructure가 내부에서 자동 호출되어 동적 탭과 docPages 생성
@@ -3725,8 +4269,8 @@ async function loadInspectionFromDbById(recordId) {
       renderResult(parsed, rJson);
     }
 
-    if (els.lookupJobId && data.id) {
-      els.lookupJobId.value = data.id;
+    if (els.lookupJobId) {
+      els.lookupJobId.value = (data.api_info && data.api_info.job_id) ? data.api_info.job_id : (data.id || "");
     }
     setStatus("DB 이력 표시 완료 (" + data.file_name + ")", "id=" + data.id);
 
@@ -3825,6 +4369,12 @@ async function saveInspectionToSupabase(file, storagePath, pdfUrl, parsed, final
   if (!supabaseClient) return;
   try {
     var bucket = (CONFIG && CONFIG.supabase && CONFIG.supabase.storageBucket) || "ocr-pdfs";
+
+    // 0. 사전 업로드되어 캐싱된 스토리지 정보가 있으면 우선 활용
+    if ((!storagePath || !pdfUrl) && currentUploadedStorageInfo && currentUploadedStorageInfo.path && currentUploadedStorageInfo.url) {
+      storagePath = storagePath || currentUploadedStorageInfo.path;
+      pdfUrl = pdfUrl || currentUploadedStorageInfo.url;
+    }
 
     // 1. 스토리지 경로 또는 PDF URL이 누락된 경우, 확실하게 Supabase Storage에 직접 업로드
     if ((!storagePath || !pdfUrl) && file && file instanceof Blob) {
@@ -4042,6 +4592,12 @@ async function saveInspectionToSupabase(file, storagePath, pdfUrl, parsed, final
         `;
       }
       console.log("Saved to Supabase DB successfully!");
+      if (res.data && res.data[0] && res.data[0].id) {
+        currentDbRecordId = res.data[0].id;
+        try {
+          window.history.replaceState(null, "", "?id=" + encodeURIComponent(currentDbRecordId));
+        } catch (e) {}
+      }
       // 콤보박스 최신 DB 목록 재동기화 및 새로 저장된 서류 자동 선택
       await loadRecentDatasetsFromDb();
       if (res.data && res.data[0] && res.data[0].id && els.sampleSelect) {
@@ -4076,11 +4632,14 @@ function runWorkflow() {
   }
 
   clearResult();
-  currentCustomPdfUrl = null;
+  // 파일 선택 시 이미 Supabase Storage 사전 업로드가 완료되었으면 URL을 유지
+  if (currentUploadedStorageInfo && currentUploadedStorageInfo.url) {
+    currentCustomPdfUrl = currentUploadedStorageInfo.url;
+  }
   els.runBtn.disabled = true;
   var currentSelectedFile = selectedFile;
 
-  // Supabase Storage 비동기 사전 업로드 개시 (ASCII Key & 재시도 지원)
+  // Supabase Storage 비동기 사전 업로드 (이미 완료/진행 중이면 캐시/Promise 자동 재사용)
   var storageUploadPromise = null;
   if (currentSelectedFile && supabaseClient) {
     storageUploadPromise = uploadFileToSupabaseStorage(currentSelectedFile);
@@ -4248,6 +4807,11 @@ function bindFileEvents() {
   function handleFileSelected(f) {
     if (!f) return;
     selectedFile = f;
+    selectedFileBuffer = null;
+    activeStorageUploadPromise = null;
+    activeStorageUploadFileRef = null;
+    currentUploadedStorageInfo = null;
+    currentDbRecordId = null;
     currentActiveSampleIndex = null;
     currentCustomPdfUrl = null;
     if (docViewerState) {
@@ -4265,8 +4829,28 @@ function bindFileEvents() {
       els.fileInfo.innerHTML = "<strong>" + escapeHtml(f.name) + "</strong> <span class=\"meta-text\">(" + sizeKb + " KB)</span>";
     }
 
-    // 파일 선택 즉시 백그라운드에서 Supabase Storage로 사전 업로드
-    if (supabaseClient) {
+    // 태블릿/모바일 파일 스트림 만료 방지를 위해 즉시 메모리에 ArrayBuffer 캐싱 후 Supabase Storage 사전 업로드
+    if (typeof f.arrayBuffer === "function") {
+      f.arrayBuffer()
+        .then(function (buf) {
+          if (selectedFile === f) {
+            selectedFileBuffer = buf;
+          }
+          if (supabaseClient) {
+            return uploadFileToSupabaseStorage(f);
+          }
+          return null;
+        })
+        .then(function (upRes) {
+          if (upRes && upRes.url) {
+            currentCustomPdfUrl = upRes.url;
+            console.log("[bindFileEvents] Supabase Storage 사전 업로드 완료:", upRes.url);
+          }
+        })
+        .catch(function (err) {
+          console.warn("[bindFileEvents] 파일 버퍼링/업로드 경고:", err);
+        });
+    } else if (supabaseClient) {
       uploadFileToSupabaseStorage(f).then(function (upRes) {
         if (upRes && upRes.url) {
           currentCustomPdfUrl = upRes.url;
@@ -4370,6 +4954,7 @@ function init() {
   initTheme();
   initComparisonViewToggle();
   initTableColumnHover();
+  initExtractConfidenceTooltip();
   initDocViewerEvents();
 
   loadConfig()
@@ -4917,18 +5502,30 @@ function showViewerEmptyPdfNotice(docDisplayName) {
       var f = e.target.files && e.target.files[0];
       if (f) {
         selectedFile = f;
+        selectedFileBuffer = null;
+        currentUploadedStorageInfo = null;
         docViewerState.currentDocName = f.name;
         // 복구: stage 내부 canvas 및 highlightLayer 재생성
         stage.innerHTML = '<canvas id="pdfCanvas" class="pdf-canvas"></canvas><div id="highlightLayer" class="highlight-overlay-layer"></div>';
         els.pdfCanvas = document.getElementById("pdfCanvas");
         els.highlightLayer = document.getElementById("highlightLayer");
         
-        // Supabase Storage로 자동 업로드
+        // Supabase Storage로 자동 업로드 및 현재 DB 레코드(ocr_history)에 영구 연결
         if (supabaseClient) {
           uploadFileToSupabaseStorage(f).then(function (upRes) {
             if (upRes && upRes.url) {
               currentCustomPdfUrl = upRes.url;
               console.log("[viewerAttachPdfInput] Supabase Storage 업로드 완료:", upRes.url);
+              var recIdToUpdate = currentDbRecordId || (new URLSearchParams(window.location.search)).get("id");
+              if (recIdToUpdate) {
+                supabaseClient
+                  .from("ocr_history")
+                  .update({ storage_path: upRes.path, pdf_url: upRes.url })
+                  .eq("id", recIdToUpdate)
+                  .then(function () {
+                    console.log("[viewerAttachPdfInput] DB 레코드 PDF 경로 동기화 완료:", recIdToUpdate);
+                  });
+              }
             }
           });
         }
@@ -5248,11 +5845,15 @@ function renderHighlightLayer(pageNum) {
                 ? (": " + String(docItem.value).slice(0, 35))
                 : "";
               var finalBoxLabel = koTitle + valSnippet;
+              var boxConf = (typeof docItem.confidence === "number")
+                ? docItem.confidence
+                : getExtractConfidencePercent(cr.check_item, docKey, docItem.value, docItem.field_name);
               pageBoxes.push({
                 label: finalBoxLabel,
                 box: box,
                 key: cr.check_item,
-                docKey: docKey
+                docKey: docKey,
+                confidence: boxConf
               });
             }
           });
@@ -5311,7 +5912,13 @@ function renderHighlightLayer(pageNum) {
     boxDiv.style.zIndex = isTarget ? (isLargeBox ? baseZ : 255) : baseZ;
 
     var koBoxLabel = toKoreanLabel(pb.label);
-    boxDiv.setAttribute("title", koBoxLabel);
+    if (pb.confidence != null) {
+      boxDiv.setAttribute("data-confidence", String(pb.confidence));
+      boxDiv.setAttribute("data-tooltip-sub", koBoxLabel);
+      boxDiv.setAttribute("title", "Extract 신뢰도: " + pb.confidence + "% · " + koBoxLabel);
+    } else {
+      boxDiv.setAttribute("title", koBoxLabel);
+    }
 
     if (isTarget) {
       var l = document.createElement("span");

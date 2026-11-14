@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="./styles.css?v=20261022_v27" />
+  <link rel="stylesheet" href="./styles.css?v=20261114_v28" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Supabase CDN Client -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -31,13 +31,17 @@
         <p class="subtext">신용장 및 6대 무역 서류(Invoice, B/L, Packing List, Insurance, COO) 일치성 정밀 심사 워크스페이스</p>
       </div>
       <div class="header-actions">
-        <a href="index.html" class="btn" style="text-decoration: none; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main); font-weight: 700; display: inline-flex; align-items: center; gap: 8px;" title="통계 및 관리 대시보드로 이동합니다">
+        <a href="index.html" class="btn"
+          style="text-decoration: none; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main); font-weight: 700; display: inline-flex; align-items: center; gap: 8px;"
+          title="통계 및 관리 대시보드로 이동합니다">
           <i class="bi bi-grid-fill" style="color: var(--accent-primary);"></i> <span>플랫폼 대시보드</span>
         </a>
-        <button id="forceRefreshBtn" class="btn force-refresh-btn" type="button" title="모바일 브라우저 캐시를 완전히 비우고 최신 버전으로 새로고침합니다">
+        <button id="forceRefreshBtn" class="btn force-refresh-btn" type="button"
+          title="모바일 브라우저 캐시를 완전히 비우고 최신 버전으로 새로고침합니다">
           <i class="bi bi-arrow-clockwise"></i> <span>캐시 새로고침</span>
         </button>
-        <button id="openDocViewerBtn" class="btn btn-primary doc-viewer-trigger-btn" type="button" title="원본 PDF 서류를 열고 바운딩 박스를 확인합니다">
+        <button id="openDocViewerBtn" class="btn btn-primary doc-viewer-trigger-btn" type="button"
+          title="원본 PDF 서류를 열고 바운딩 박스를 확인합니다">
           <i class="bi bi-file-earmark-pdf-fill"></i> <span>원본 서류 뷰어</span>
         </button>
         <button id="themeToggleBtn" class="theme-toggle-btn" type="button" aria-label="테마 전환">
@@ -47,9 +51,12 @@
     </header>
 
     <!-- Supabase Status Banner -->
-    <div id="supabaseBanner" style="display: none; margin-bottom: 20px; padding: 12px 20px; border-radius: 12px; font-size: 13px; font-weight: 600; align-items: center; justify-content: space-between; border: 1px solid var(--border-color); background: var(--bg-secondary);">
+    <div id="supabaseBanner"
+      style="display: none; margin-bottom: 20px; padding: 12px 20px; border-radius: 12px; font-size: 13px; font-weight: 600; align-items: center; justify-content: space-between; border: 1px solid var(--border-color); background: var(--bg-secondary);">
       <div id="supabaseBannerText" style="display: flex; align-items: center; gap: 10px;"></div>
-      <a href="index.html" style="font-size: 12px; color: var(--accent-primary); text-decoration: none; font-weight: 700;">대시보드 보기 &rarr;</a>
+      <a href="index.html"
+        style="font-size: 12px; color: var(--accent-primary); text-decoration: none; font-weight: 700;">대시보드 보기
+        &rarr;</a>
     </div>
 
     <main class="layout">
@@ -88,7 +95,9 @@
                 <span><i class="bi bi-robot"></i> Gemini API Key (LLM 심층 질의용)</span>
                 <span class="label-hint">시스템 내부 고정 적용 (화면 변경 불가)</span>
               </div>
-              <input class="input" type="password" value="********************************" readonly disabled style="opacity: 0.75; cursor: not-allowed; background: var(--bg-primary);" title="Gemini API Key는 안전하게 내부 고정되어 실시간 연동됩니다." />
+              <input class="input" type="password" value="********************************" readonly disabled
+                style="opacity: 0.75; cursor: not-allowed; background: var(--bg-primary);"
+                title="Gemini API Key는 안전하게 내부 고정되어 실시간 연동됩니다." />
             </div>
           </details>
 
@@ -276,29 +285,36 @@
             <!-- 프롬프트 / 서류 안내 팁 -->
             <div class="llm-instruction-banner">
               <i class="bi bi-info-circle-fill"></i>
-              <span>점검 실행 후 추출된 무역 서류(L/C, Invoice, B/L 등)의 원천 데이터를 바탕으로, 표(Table) 또는 시각화 다이어그램 형태로 심층 질의할 수 있습니다.</span>
+              <span>점검 실행 후 추출된 무역 서류(L/C, Invoice, B/L 등)의 원천 데이터를 바탕으로, 표(Table) 또는 시각화 다이어그램 형태로 심층 질의할 수
+                있습니다.</span>
             </div>
 
             <!-- 빠른 추천 질문 칩 (Quick Question Chips) -->
             <div class="llm-quick-questions">
               <div class="quick-questions-label"><i class="bi bi-lightning-charge-fill"></i> 실무 추천 질문 바로가기:</div>
               <div class="quick-chips-wrapper">
-                <button class="quick-chip-btn" type="button" data-question="1차 API가 검토한 요약정보(종합 판정, 불일치 의심 항목, 권고사항)를 서류 원본 데이터와 비교 검토해줘. API의 지적이 타당한지(적합/오탐 여부) 평가하고, API가 놓친 추가 하자가 있는지 2차 심사역 관점에서 표로 정리해줘.">
+                <button class="quick-chip-btn" type="button"
+                  data-question="1차 API가 검토한 요약정보(종합 판정, 불일치 의심 항목, 권고사항)를 서류 원본 데이터와 비교 검토해줘. API의 지적이 타당한지(적합/오탐 여부) 평가하고, API가 놓친 추가 하자가 있는지 2차 심사역 관점에서 표로 정리해줘.">
                   🔍 API 1차 검토 요약 교차검증 (2차 심사)
                 </button>
-                <button class="quick-chip-btn" type="button" data-question="모든 서류(B/L, 패킹리스트 등)에 기재된 컨테이너 번호, 씰(Seal) 번호, 포장 수량, 중량을 표로 한눈에 정리해줘.">
+                <button class="quick-chip-btn" type="button"
+                  data-question="모든 서류(B/L, 패킹리스트 등)에 기재된 컨테이너 번호, 씰(Seal) 번호, 포장 수량, 중량을 표로 한눈에 정리해줘.">
                   📦 컨테이너 & 씰 번호 목록 표
                 </button>
-                <button class="quick-chip-btn" type="button" data-question="각 서류(L/C, Invoice, B/L, 보험증권 등)별 서류명, 문서 식별번호, 발행일자, 발행인(서명자)을 표로 비교해줘.">
+                <button class="quick-chip-btn" type="button"
+                  data-question="각 서류(L/C, Invoice, B/L, 보험증권 등)별 서류명, 문서 식별번호, 발행일자, 발행인(서명자)을 표로 비교해줘.">
                   📅 서류별 발행일 및 발행인 비교 표
                 </button>
-                <button class="quick-chip-btn" type="button" data-question="상업송장(Invoice)과 패킹리스트에 기재된 품목명, 단가, 수량 및 총액 계산이 정확히 일치하는지 계산 검증하고 표로 보여줘.">
+                <button class="quick-chip-btn" type="button"
+                  data-question="상업송장(Invoice)과 패킹리스트에 기재된 품목명, 단가, 수량 및 총액 계산이 정확히 일치하는지 계산 검증하고 표로 보여줘.">
                   💰 송장 품목 단가·수량 검산 표
                 </button>
-                <button class="quick-chip-btn" type="button" data-question="서류 상에 기재된 모든 특별 조항(Special Clauses, Remarks, 허용오차, 은행 지시사항 등)을 요약 정리해줘.">
+                <button class="quick-chip-btn" type="button"
+                  data-question="서류 상에 기재된 모든 특별 조항(Special Clauses, Remarks, 허용오차, 은행 지시사항 등)을 요약 정리해줘.">
                   📜 서류상 특약 조항/비고 요약
                 </button>
-                <button class="quick-chip-btn" type="button" data-question="이 무역 건의 서류 발행 흐름 및 운송 일정(선적항->양하항, 날짜 순서)을 flowchart TD 형식의 Mermaid 다이어그램(노드 라벨은 큰따옴표로 감쌈)과 함께 표로 설명해줘.">
+                <button class="quick-chip-btn" type="button"
+                  data-question="이 무역 건의 서류 발행 흐름 및 운송 일정(선적항->양하항, 날짜 순서)을 flowchart TD 형식의 Mermaid 다이어그램(노드 라벨은 큰따옴표로 감쌈)과 함께 표로 설명해줘.">
                   🔄 서류 흐름 & 일정 (다이어그램)
                 </button>
               </div>
@@ -307,11 +323,13 @@
             <!-- 질문 입력창 & 전송 버튼 -->
             <div class="llm-input-area">
               <div class="llm-textarea-wrap">
-                <textarea id="llmQuestionInput" class="input llm-textarea" rows="3" placeholder="무역 서류에 대해 질문할 내용을 입력하세요... (상단 추천 질문 클릭 시 입력창에 자동 입력되며, Ctrl+Enter 또는 아래 버튼으로 전송합니다)"></textarea>
+                <textarea id="llmQuestionInput" class="input llm-textarea" rows="3"
+                  placeholder="무역 서류에 대해 질문할 내용을 입력하세요... (상단 추천 질문 클릭 시 입력창에 자동 입력되며, Ctrl+Enter 또는 아래 버튼으로 전송합니다)"></textarea>
               </div>
               <div class="llm-action-bar">
                 <div class="llm-action-left">
-                  <button id="llmPreviewContextBtn" class="btn btn-ghost btn-sm" type="button" title="LLM에 전달될 정제된 서류 데이터 및 파싱 규칙 프롬프트를 확인합니다">
+                  <button id="llmPreviewContextBtn" class="btn btn-ghost btn-sm" type="button"
+                    title="LLM에 전달될 정제된 서류 데이터 및 파싱 규칙 프롬프트를 확인합니다">
                     <i class="bi bi-eye"></i> 전송 프롬프트 미리보기
                   </button>
                   <button id="llmClearChatBtn" class="btn btn-ghost btn-sm" type="button" title="질문 및 답변 초기화">
@@ -328,7 +346,8 @@
 
             <!-- 프롬프트 미리보기 모달 / 아코디언 (접힘) -->
             <details id="llmContextPreviewDetails" class="llm-context-preview" style="display: none;">
-              <summary class="llm-preview-summary"><i class="bi bi-file-earmark-code"></i> LLM 전달 시스템 프롬프트 및 정제된 JSON 미리보기</summary>
+              <summary class="llm-preview-summary"><i class="bi bi-file-earmark-code"></i> LLM 전달 시스템 프롬프트 및 정제된 JSON
+                미리보기</summary>
               <pre id="llmContextPreviewContent" class="llm-preview-content"></pre>
             </details>
 
@@ -340,10 +359,12 @@
                   <span id="llmModelUsedBadge" class="badge-model-info"></span>
                 </div>
                 <div class="llm-response-tools">
-                  <button id="llmCopyResponseBtn" class="btn btn-secondary btn-sm" type="button" title="마크다운 및 표 내용 전체를 클립보드에 복사합니다">
+                  <button id="llmCopyResponseBtn" class="btn btn-secondary btn-sm" type="button"
+                    title="마크다운 및 표 내용 전체를 클립보드에 복사합니다">
                     <i class="bi bi-clipboard"></i> 복사
                   </button>
-                  <button id="llmDownloadResponseBtn" class="btn btn-secondary btn-sm" type="button" title="질문 및 답변 전체를 마크다운(.md) 파일로 다운로드합니다">
+                  <button id="llmDownloadResponseBtn" class="btn btn-secondary btn-sm" type="button"
+                    title="질문 및 답변 전체를 마크다운(.md) 파일로 다운로드합니다">
                     <i class="bi bi-download"></i> 다운로드 (.md)
                   </button>
                 </div>
@@ -385,32 +406,42 @@
 
         <!-- 상단 닫기 및 윈도우 컨트롤 (모바일에서도 항상 우상단 고정 노출) -->
         <div class="window-control-group header-actions">
-          <button id="viewerDockBtn" class="tool-btn btn-win-ctl" type="button" title="우측 분할 도킹 위치로 리셋"><i class="bi bi-layout-split"></i></button>
-          <button id="viewerMaxBtn" class="tool-btn btn-win-ctl" type="button" title="최대화 / 이전 크기 토글"><i class="bi bi-arrows-fullscreen"></i></button>
-          <button id="viewerCloseBtn" class="tool-btn btn-close-modal" type="button" title="닫기 (ESC)"><i class="bi bi-x-lg"></i></button>
+          <button id="viewerDockBtn" class="tool-btn btn-win-ctl" type="button" title="우측 분할 도킹 위치로 리셋"><i
+              class="bi bi-layout-split"></i></button>
+          <button id="viewerMaxBtn" class="tool-btn btn-win-ctl" type="button" title="최대화 / 이전 크기 토글"><i
+              class="bi bi-arrows-fullscreen"></i></button>
+          <button id="viewerCloseBtn" class="tool-btn btn-close-modal" type="button" title="닫기 (ESC)"><i
+              class="bi bi-x-lg"></i></button>
         </div>
       </div>
-      
+
       <div class="doc-viewer-toolbar">
         <!-- 페이지 이동 -->
         <div class="toolbar-btn-group">
-          <button id="viewerPrevPageBtn" class="tool-btn" type="button" title="이전 페이지 (PageUp)"><i class="bi bi-chevron-left"></i></button>
+          <button id="viewerPrevPageBtn" class="tool-btn" type="button" title="이전 페이지 (PageUp)"><i
+              class="bi bi-chevron-left"></i></button>
           <span class="page-jump-box">
-            <input type="number" id="viewerPageInput" min="1" max="12" value="3" /> / <span id="viewerTotalPages">12</span>
+            <input type="number" id="viewerPageInput" min="1" max="12" value="3" /> / <span
+              id="viewerTotalPages">12</span>
           </span>
-          <button id="viewerNextPageBtn" class="tool-btn" type="button" title="다음 페이지 (PageDown)"><i class="bi bi-chevron-right"></i></button>
+          <button id="viewerNextPageBtn" class="tool-btn" type="button" title="다음 페이지 (PageDown)"><i
+              class="bi bi-chevron-right"></i></button>
         </div>
 
         <!-- 확대/축소 -->
         <div class="toolbar-btn-group">
-          <button id="viewerZoomOutBtn" class="tool-btn" type="button" title="축소 (-)"><i class="bi bi-zoom-out"></i></button>
+          <button id="viewerZoomOutBtn" class="tool-btn" type="button" title="축소 (-)"><i
+              class="bi bi-zoom-out"></i></button>
           <span id="viewerZoomLabel" class="zoom-level">100%</span>
-          <button id="viewerZoomInBtn" class="tool-btn" type="button" title="확대 (+)"><i class="bi bi-zoom-in"></i></button>
-          <button id="viewerFitWidthBtn" class="tool-btn" type="button" title="너비 맞춤"><i class="bi bi-arrows-expand"></i></button>
+          <button id="viewerZoomInBtn" class="tool-btn" type="button" title="확대 (+)"><i
+              class="bi bi-zoom-in"></i></button>
+          <button id="viewerFitWidthBtn" class="tool-btn" type="button" title="너비 맞춤"><i
+              class="bi bi-arrows-expand"></i></button>
         </div>
 
         <!-- 하이라이트 토글 -->
-        <button id="viewerToggleHighlightBtn" class="tool-btn btn-highlight-active" type="button" title="바운딩 박스 표시 On/Off">
+        <button id="viewerToggleHighlightBtn" class="tool-btn btn-highlight-active" type="button"
+          title="바운딩 박스 표시 On/Off">
           <i class="bi bi-bounding-box"></i> <span>하이라이트 ON</span>
         </button>
       </div>
@@ -451,7 +482,8 @@
     <div class="doc-viewer-resizer" id="docViewerResizer" title="드래그하여 크기 조절"></div>
   </div>
 
-  <script src="./app.js?v=20261022_v27"></script>
+  <script src="./app.js?v=20261114_v28"></script>
   <script src="./llm_assistant.js?v=20261025_v1"></script>
 </body>
+
 </html>

@@ -3791,4 +3791,92 @@ details.raw-json-details[open] {
   margin: 6px 0 0 0;
 }
 
+/* ==========================================================================
+   🌟 Extract 신뢰도 (XX%) 마우스 오버 플로팅 툴팁
+   ========================================================================== */
+.extract-conf-floating-tooltip {
+  position: fixed;
+  z-index: 99999;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  padding: 8px 12px;
+  border-radius: 10px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  font-size: 12px;
+  line-height: 1.4;
+  max-width: 320px;
+  backdrop-filter: blur(8px);
+  animation: confTooltipFadeIn 0.12s ease-out;
+}
+
+@keyframes confTooltipFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.extract-conf-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.extract-conf-dot {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.extract-conf-label {
+  color: #e2e8f0;
+  font-size: 12px;
+  letter-spacing: -0.2px;
+}
+
+.extract-conf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  margin-left: 2px;
+}
+
+.extract-conf-badge.conf-high {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+}
+
+.extract-conf-badge.conf-med {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+}
+
+.extract-conf-badge.conf-low {
+  background: rgba(239, 68, 68, 0.25);
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
+.extract-conf-sub {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 500;
+  word-break: keep-all;
+}
+
+
 

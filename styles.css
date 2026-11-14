@@ -4016,6 +4016,529 @@ details.raw-json-details[open] {
   color: #fdba74 !important;
 }
 
+/* ==========================================================================
+   🌟 Gemini 2차 심사 가시성 강화 (두괄식 종합의견 카드 · 상태 배지 · 비교 셀)
+   ========================================================================== */
+.llm-markdown-body code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(37, 99, 235, 0.09);
+  color: #1d4ed8;
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  letter-spacing: 0.2px;
+}
+
+[data-theme="dark"] .llm-markdown-body code {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.32);
+}
+
+/* 두괄식 최상단 종합 심사 의견 하이라이트 카드 */
+.llm-exec-summary-card {
+  margin: 4px 0 22px 0;
+  border-radius: 14px;
+  border: 2px solid rgba(37, 99, 235, 0.45);
+  background: linear-gradient(180deg, rgba(239, 246, 255, 0.9) 0%, rgba(255, 255, 255, 0.98) 100%);
+  box-shadow: 0 8px 24px -6px rgba(37, 99, 235, 0.15);
+  overflow: hidden;
+}
+
+[data-theme="dark"] .llm-exec-summary-card {
+  border-color: rgba(96, 165, 250, 0.5);
+  background: linear-gradient(180deg, rgba(30, 58, 138, 0.35) 0%, rgba(15, 23, 42, 0.95) 100%);
+  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.45);
+}
+
+.llm-exec-card-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 18px;
+  background: linear-gradient(90deg, #1d4ed8 0%, #4f46e5 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.llm-exec-card-ribbon .ribbon-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.llm-exec-card-ribbon .ribbon-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.llm-exec-card-body {
+  padding: 16px 20px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.llm-exec-card-body ul,
+.llm-exec-card-body ol {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.llm-exec-card-body li {
+  margin-bottom: 8px;
+}
+
+.llm-styled-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  margin: 22px 0 12px 0 !important;
+  border-left: 4px solid #3b82f6;
+  background: var(--bg-secondary);
+  border-radius: 0 8px 8px 0;
+  font-size: 15px !important;
+  font-weight: 800 !important;
+}
+
+.llm-section-divider {
+  border: 0;
+  height: 1px;
+  background: var(--border-color);
+  margin: 18px 0;
+}
+
+/* 테이블 내 셀 멀티 불릿 정렬 */
+.llm-cell-bullet-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 0;
+  line-height: 1.45;
+}
+
+.llm-cell-bullet-row + .llm-cell-bullet-row {
+  border-top: 1px dashed rgba(148, 163, 184, 0.25);
+  margin-top: 3px;
+  padding-top: 5px;
+}
+
+.llm-cell-bullet-row .bullet-dot {
+  color: #3b82f6;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+/* 2차 심사 판정 배지 및 1차 API 사유 태그 */
+.llm-verdict-badge,
+.llm-api-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  margin: 2px 4px 4px 0;
+  white-space: nowrap;
+}
+
+.llm-verdict-badge.badge-v-ok {
+  background: rgba(16, 185, 129, 0.16);
+  color: #047857;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.llm-verdict-badge.badge-v-ocr {
+  background: rgba(139, 92, 246, 0.16);
+  color: #6d28d9;
+  border: 1.5px solid rgba(139, 92, 246, 0.5);
+  box-shadow: 0 1px 4px rgba(139, 92, 246, 0.15);
+}
+
+.llm-verdict-badge.badge-v-warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.llm-verdict-badge.badge-v-crit {
+  background: rgba(239, 68, 68, 0.16);
+  color: #b91c1c;
+  border: 1.5px solid rgba(239, 68, 68, 0.45);
+}
+
+.llm-api-tag.tag-unclear {
+  background: rgba(99, 102, 241, 0.12);
+  color: #4338ca;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+}
+
+.llm-api-tag.tag-missing {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.llm-api-tag.tag-mismatch {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+[data-theme="dark"] .llm-verdict-badge.badge-v-ok {
+  background: rgba(16, 185, 129, 0.25);
+  color: #6ee7b7;
+}
+
+[data-theme="dark"] .llm-verdict-badge.badge-v-ocr {
+  background: rgba(139, 92, 246, 0.28);
+  color: #ddd6fe;
+  border-color: #a78bfa;
+}
+
+[data-theme="dark"] .llm-verdict-badge.badge-v-warn,
+[data-theme="dark"] .llm-api-tag.tag-missing {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .llm-verdict-badge.badge-v-crit,
+[data-theme="dark"] .llm-api-tag.tag-mismatch {
+  background: rgba(239, 68, 68, 0.26);
+  color: #fca5a5;
+}
+
+[data-theme="dark"] .llm-api-tag.tag-unclear {
+  background: rgba(99, 102, 241, 0.25);
+  color: #c7d2fe;
+}
+
+/* ==========================================================================
+   📄 신용장 무역서류 AI 1·2차 종합 심사 보고서 모달 (Formal Report Modal)
+   ========================================================================== */
+.inspection-report-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.inspection-report-modal-dialog {
+  width: min(1140px, 96vw);
+  height: min(90vh, 960px);
+  background: var(--bg-secondary);
+  border-radius: 16px;
+  border: 1px solid var(--border-color);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.inspection-report-modal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.report-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.report-toolbar-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+}
+
+.report-toolbar-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.report-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inspection-report-modal-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px;
+}
+
+.formal-report-sheet {
+  max-width: 1040px;
+  margin: 0 auto;
+  background: #ffffff;
+  color: #0f172a;
+  padding: 36px 40px;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  border: 1px solid #cbd5e1;
+}
+
+[data-theme="dark"] .formal-report-sheet {
+  background: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+.formal-report-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  border-bottom: 3px solid #1e293b;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+[data-theme="dark"] .formal-report-header {
+  border-bottom-color: #64748b;
+}
+
+.formal-report-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  color: #2563eb;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+
+.formal-report-main-title {
+  font-size: 22px;
+  font-weight: 800;
+  margin: 0 0 6px 0;
+}
+
+.formal-report-subtitle {
+  font-size: 12.5px;
+  color: #64748b;
+  margin: 0;
+}
+
+.formal-approval-box {
+  border-collapse: collapse;
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.formal-approval-box th,
+.formal-approval-box td {
+  border: 1px solid #94a3b8;
+  width: 62px;
+}
+
+.formal-approval-box th {
+  background: rgba(148, 163, 184, 0.15);
+  padding: 4px 6px;
+  font-weight: 700;
+}
+
+.formal-approval-box td {
+  height: 44px;
+  font-size: 10.5px;
+  color: #64748b;
+}
+
+.formal-meta-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin-bottom: 24px;
+}
+
+.formal-meta-table th,
+.formal-meta-table td {
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.formal-meta-table th {
+  background: rgba(148, 163, 184, 0.12);
+  font-weight: 700;
+  width: 13%;
+  white-space: nowrap;
+}
+
+.formal-report-section {
+  margin-bottom: 28px;
+}
+
+.formal-section-title {
+  font-size: 16px;
+  font-weight: 800;
+  margin: 0 0 12px 0;
+  padding-bottom: 8px;
+  border-bottom: 2px solid rgba(148, 163, 184, 0.35);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.formal-section-title .sec-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.formal-exec-box {
+  padding: 16px 20px;
+  border-radius: 10px;
+  border-left: 5px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.formal-exec-box.status-ok {
+  border-left-color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.formal-exec-box.status-crit {
+  border-left-color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.exec-box-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+
+.exec-box-status {
+  font-size: 18px;
+  font-weight: 800;
+  margin: 4px 0 8px 0;
+}
+
+.exec-box-desc,
+.exec-box-action {
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.report-empty-gemini-notice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 10px;
+  border: 1px dashed #3b82f6;
+  background: rgba(59, 130, 246, 0.06);
+  font-size: 13px;
+}
+
+.report-empty-gemini-notice i {
+  font-size: 26px;
+  color: #2563eb;
+}
+
+.report-empty-gemini-notice p {
+  margin: 4px 0 0 0;
+  font-size: 12.5px;
+  opacity: 0.85;
+}
+
+.formal-matrix-wrap {
+  overflow-x: auto;
+}
+
+.report-matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.report-matrix-table th,
+.report-matrix-table td {
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  padding: 6px 8px;
+  text-align: center;
+}
+
+.formal-sub-card {
+  padding: 14px 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.05);
+}
+
+.formal-sub-title {
+  font-size: 13px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.formal-keys-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.formal-date-note {
+  font-size: 13px;
+}
+
+.formal-section-note {
+  font-size: 12px;
+  color: #ea580c;
+  font-weight: 600;
+  margin: 0 0 8px 0;
+}
+
+.formal-report-footer {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.35);
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  opacity: 0.7;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+
 
 
 

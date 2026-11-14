@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="./styles.css?v=20261114_v31" />
+  <link rel="stylesheet" href="./styles.css?v=20261114_v32" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Supabase CDN Client -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -291,30 +291,34 @@
 
             <!-- 빠른 추천 질문 칩 (Quick Question Chips) -->
             <div class="llm-quick-questions">
-              <div class="quick-questions-label"><i class="bi bi-lightning-charge-fill"></i> 실무 추천 질문 바로가기:</div>
+              <div class="quick-questions-label"><i class="bi bi-lightning-charge-fill"></i> 실무 추천 질문 바로가기 (OCR 오인식 감안 · 두괄식 요약):</div>
               <div class="quick-chips-wrapper">
                 <button class="quick-chip-btn" type="button"
-                  data-question="1차 API가 검토한 요약정보(종합 판정, 불일치 의심 항목, 권고사항)를 서류 원본 데이터와 비교 검토해줘. API의 지적이 타당한지(적합/오탐 여부) 평가하고, API가 놓친 추가 하자가 있는지 2차 심사역 관점에서 표로 정리해줘.">
+                  data-question="[두괄식 보고 요청] 1차 API가 검토한 요약정보(종합 판정, 불일치 의심 항목, 권고사항)를 서류 추출 데이터와 비교해 2차 심사를 수행해줘. 반드시 가장 위쪽에 '1. 2차 종합 심사 의견(최종 판정, 핵심 요약, 최우선 조치사항)'을 두괄식으로 먼저 제시해줘. 특히 서류 데이터는 AI-OCR이 스캔본에서 글자를 추출한 결과이므로 숫자 '0'과 영문 'O' 혼동(예: M0241↔MO241, POBUTA0↔POBUTAO)이나 세로획 글자 병합/누락(예: HIHO↔HHO/HHHO) 같은 전형적인 OCR 광학 오인식 가능성을 반드시 감안하여, [OCR 판독오류 의심(원본 육안확인 권장)]과 [실제 서류 하자 주의(날짜 역전·금액 불일치 등)]를 명확히 구분한 표로 정리해줘.">
                   🔍 API 1차 검토 요약 교차검증 (2차 심사)
                 </button>
                 <button class="quick-chip-btn" type="button"
-                  data-question="모든 서류(B/L, 패킹리스트 등)에 기재된 컨테이너 번호, 씰(Seal) 번호, 포장 수량, 중량을 표로 한눈에 정리해줘.">
+                  data-question="[두괄식 보고서 작성] 이번 신용장 선적서류 건에 대해 은행 심사역 결재용 '종합 심사 보고서'를 두괄식으로 작성해줘. 1) 최상단에 종합 심사 판정 및 핵심 요약(실제 중대 하자 vs 단순 OCR 글자 오인식 의심 건 구분), 2) 1차 API 지적 항목별 정밀 진단 표(숫자 0↔O, HIHO↔HHO 등 OCR 오인식 가능성 반영), 3) 주요 조건(금액·보험 110%·선적기한·양하항 등) 적정성 검증 표, 4) 실무자 최종 조치 가이드를 일목요연하게 정리해줘.">
+                  📄 전체 심사 종합 보고서 작성 (두괄식)
+                </button>
+                <button class="quick-chip-btn" type="button"
+                  data-question="[두괄식 요약 포함] 모든 서류(B/L, 패킹리스트, 송장 등)에 기재된 컨테이너 번호, 씰(Seal) 번호, 포장 수량, 중량을 비교 표로 정리해줘. 최상단에 일치 여부 종합 결론을 먼저 적고, 번호 차이가 있다면 실제 불일치인지 OCR 글자 오인식(0↔O, 1↔I 등) 가능성인지 함께 진단해줘.">
                   📦 컨테이너 & 씰 번호 목록 표
                 </button>
                 <button class="quick-chip-btn" type="button"
-                  data-question="각 서류(L/C, Invoice, B/L, 보험증권 등)별 서류명, 문서 식별번호, 발행일자, 발행인(서명자)을 표로 비교해줘.">
+                  data-question="[두괄식 요약 포함] 각 서류(L/C, Invoice, B/L, 보험증권, COO 등)별 서류명, 문서 식별번호, 발행일자, 발행인(당사자명)을 표로 비교해줘. 최상단에 선적기한 및 보험증권 발행일 선후관계(UCP 600 제28조 등) 적합 여부를 먼저 요약하고, 식별번호나 당사자명의 미세한 철자 차이(0↔O, HIHO↔HHO/HHHO 등)는 OCR 판독 오류 가능성 여부를 함께 표시해줘.">
                   📅 서류별 발행일 및 발행인 비교 표
                 </button>
                 <button class="quick-chip-btn" type="button"
-                  data-question="상업송장(Invoice)과 패킹리스트에 기재된 품목명, 단가, 수량 및 총액 계산이 정확히 일치하는지 계산 검증하고 표로 보여줘.">
+                  data-question="[두괄식 요약 포함] 상업송장(Invoice), 패킹리스트, 신용장(L/C), 보험증권(110% 부보 여부)에 기재된 품목명, 단가, 수량 및 총액 계산이 정확히 일치하는지 최상단에 검산 결론을 먼저 제시하고 상세 비교 표로 보여줘.">
                   💰 송장 품목 단가·수량 검산 표
                 </button>
                 <button class="quick-chip-btn" type="button"
-                  data-question="서류 상에 기재된 모든 특별 조항(Special Clauses, Remarks, 허용오차, 은행 지시사항 등)을 요약 정리해줘.">
+                  data-question="[두괄식 요약 포함] 서류 상에 기재된 모든 특별 조항(Special Clauses, Remarks, 허용오차, 보험 약관, 은행 지시사항 등)의 핵심 리스크 요약을 최상단에 먼저 제시하고 서류별로 표로 정리해줘.">
                   📜 서류상 특약 조항/비고 요약
                 </button>
                 <button class="quick-chip-btn" type="button"
-                  data-question="이 무역 건의 서류 발행 흐름 및 운송 일정(선적항->양하항, 날짜 순서)을 flowchart TD 형식의 Mermaid 다이어그램(노드 라벨은 큰따옴표로 감쌈)과 함께 표로 설명해줘.">
+                  data-question="[두괄식 요약 포함] 이 무역 건의 일정 적합성 결론을 최상단에 먼저 요약한 뒤, 서류 발행 흐름 및 운송 일정(선적항->양하항, 날짜 순서)을 flowchart TD 형식의 Mermaid 다이어그램(노드 라벨은 큰따옴표로 감쌈)과 표로 설명해줘.">
                   🔄 서류 흐름 & 일정 (다이어그램)
                 </button>
               </div>
@@ -337,6 +341,10 @@
                   </button>
                 </div>
                 <div class="llm-action-right">
+                  <button id="llmOpenReportTopBtn" class="btn btn-secondary" type="button"
+                    title="1차 AI-OCR 심사 결과와 2차 Gemini 심사 의견을 통합한 정식 보고서 화면을 엽니다">
+                    <i class="bi bi-file-earmark-richtext-fill"></i> <span>전체 결과 보고서 보기</span>
+                  </button>
                   <button id="llmSendBtn" class="btn btn-primary" type="button">
                     <i class="bi bi-send-fill"></i> <span>Gemini에게 질문하기</span>
                   </button>
@@ -355,17 +363,25 @@
             <div id="llmResponseWrapper" class="llm-response-wrapper" style="display: none;">
               <div class="llm-response-header">
                 <div class="llm-response-title">
-                  <i class="bi bi-chat-left-quote-fill"></i> <span>Gemini 응답 결과</span>
+                  <i class="bi bi-chat-left-quote-fill"></i> <span>Gemini 2차 심층 심사 결과 (두괄식)</span>
                   <span id="llmModelUsedBadge" class="badge-model-info"></span>
                 </div>
                 <div class="llm-response-tools">
+                  <button id="llmOpenReportBtn" class="btn btn-primary btn-sm" type="button"
+                    title="1·2차 심사 전체 결과를 정식 보고서 양식으로 열고 인쇄/PDF 저장합니다">
+                    <i class="bi bi-file-earmark-pdf-fill"></i> 전체 보고서 보기 / 인쇄(PDF)
+                  </button>
+                  <button id="llmDownloadReportHtmlBtn" class="btn btn-secondary btn-sm" type="button"
+                    title="전체 심사 보고서를 독립 실행 가능한 HTML 보고서 파일로 저장합니다">
+                    <i class="bi bi-file-earmark-arrow-down"></i> 보고서 저장 (.html)
+                  </button>
                   <button id="llmCopyResponseBtn" class="btn btn-secondary btn-sm" type="button"
                     title="마크다운 및 표 내용 전체를 클립보드에 복사합니다">
                     <i class="bi bi-clipboard"></i> 복사
                   </button>
                   <button id="llmDownloadResponseBtn" class="btn btn-secondary btn-sm" type="button"
                     title="질문 및 답변 전체를 마크다운(.md) 파일로 다운로드합니다">
-                    <i class="bi bi-download"></i> 다운로드 (.md)
+                    <i class="bi bi-download"></i> .md 저장
                   </button>
                 </div>
               </div>
@@ -482,8 +498,40 @@
     <div class="doc-viewer-resizer" id="docViewerResizer" title="드래그하여 크기 조절"></div>
   </div>
 
-  <script src="./app.js?v=20261114_v31"></script>
-  <script src="./llm_assistant.js?v=20261025_v1"></script>
+  <!-- 🌟 신용장 무역서류 AI 1·2차 종합 심사 보고서 모달 🌟 -->
+  <div id="inspectionReportModal" class="inspection-report-modal-backdrop" style="display: none;">
+    <div class="inspection-report-modal-dialog">
+      <div class="inspection-report-modal-toolbar">
+        <div class="report-toolbar-left">
+          <span class="report-toolbar-badge"><i class="bi bi-file-earmark-check-fill"></i> 공식 심사 보고서</span>
+          <span class="report-toolbar-title">신용장 무역서류 AI 1·2차 종합 심사 보고서 (두괄식)</span>
+        </div>
+        <div class="report-toolbar-actions">
+          <button id="reportRunGeminiBtn" class="btn btn-secondary btn-sm" type="button"
+            title="Gemini 2차 심층 심사 의견을 즉시 생성하여 보고서 최상단에 반영합니다">
+            <i class="bi bi-robot"></i> <span>2차 AI 심층 심사 자동 생성</span>
+          </button>
+          <button id="reportDownloadHtmlBtn" class="btn btn-secondary btn-sm" type="button"
+            title="보고서를 독립 실행 가능한 HTML 파일로 다운로드합니다">
+            <i class="bi bi-download"></i> <span>HTML 보고서 저장</span>
+          </button>
+          <button id="reportPrintBtn" class="btn btn-primary btn-sm" type="button"
+            title="보고서를 A4 레이아웃으로 인쇄하거나 PDF로 저장합니다">
+            <i class="bi bi-printer-fill"></i> <span>인쇄 / PDF 저장</span>
+          </button>
+          <button id="reportCloseBtn" class="tool-btn btn-close-modal" type="button" title="보고서 닫기 (ESC)">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+      </div>
+      <div id="inspectionReportBody" class="inspection-report-modal-body">
+        <!-- JS로 동적 생성 -->
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js?v=20261114_v32"></script>
+  <script src="./llm_assistant.js?v=20261114_v32"></script>
 </body>
 
 </html>

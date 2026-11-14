@@ -70,6 +70,15 @@
     dom.modelUsedBadge = document.getElementById("llmModelUsedBadge");
     dom.copyResponseBtn = document.getElementById("llmCopyResponseBtn");
     dom.downloadResponseBtn = document.getElementById("llmDownloadResponseBtn");
+    dom.openReportBtn = document.getElementById("llmOpenReportBtn");
+    dom.openReportTopBtn = document.getElementById("llmOpenReportTopBtn");
+    dom.downloadReportHtmlBtn = document.getElementById("llmDownloadReportHtmlBtn");
+    dom.reportModal = document.getElementById("inspectionReportModal");
+    dom.reportBody = document.getElementById("inspectionReportBody");
+    dom.reportCloseBtn = document.getElementById("reportCloseBtn");
+    dom.reportPrintBtn = document.getElementById("reportPrintBtn");
+    dom.reportDownloadHtmlBtn = document.getElementById("reportDownloadHtmlBtn");
+    dom.reportRunGeminiBtn = document.getElementById("reportRunGeminiBtn");
     dom.quickChips = document.querySelectorAll(".quick-chip-btn");
   }
 
@@ -241,6 +250,50 @@
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
+      });
+    }
+
+    // 전체 심사 보고서 모달 열기 버튼들
+    if (dom.openReportBtn) {
+      dom.openReportBtn.addEventListener("click", openFullInspectionReportModal);
+    }
+    if (dom.openReportTopBtn) {
+      dom.openReportTopBtn.addEventListener("click", openFullInspectionReportModal);
+    }
+    if (dom.downloadReportHtmlBtn) {
+      dom.downloadReportHtmlBtn.addEventListener("click", downloadFullReportHtml);
+    }
+    if (dom.reportCloseBtn) {
+      dom.reportCloseBtn.addEventListener("click", closeFullInspectionReportModal);
+    }
+    if (dom.reportModal) {
+      dom.reportModal.addEventListener("click", function (e) {
+        if (e.target === dom.reportModal) closeFullInspectionReportModal();
+      });
+    }
+    if (dom.reportPrintBtn) {
+      dom.reportPrintBtn.addEventListener("click", printFullReport);
+    }
+    if (dom.reportDownloadHtmlBtn) {
+      dom.reportDownloadHtmlBtn.addEventListener("click", downloadFullReportHtml);
+    }
+    if (dom.reportRunGeminiBtn) {
+      dom.reportRunGeminiBtn.addEventListener("click", async function () {
+        if (isGenerating) return;
+        var defaultReviewQ = "[두괄식 보고서 작성] 1차 API가 검토한 요약정보(종합 판정, 불일치 의심 항목, 권고사항)를 서류 추출 데이터와 비교해 2차 심사를 수행해줘. 반드시 가장 위쪽에 '1. 2차 종합 심사 의견(최종 판정, 핵심 요약, 최우선 조치사항)'을 두괄식으로 먼저 제시해줘. 특히 서류 데이터는 AI-OCR이 스캔본에서 글자를 추출한 결과이므로 숫자 '0'과 영문 'O' 혼동(예: M0241↔MO241, POBUTA0↔POBUTAO)이나 세로획 글자 병합/누락(예: HIHO↔HHO/HHHO) 같은 전형적인 OCR 광학 오인식 가능성을 반드시 감안하여, [OCR 판독오류 의심(원본 육안확인 권장)]과 [실제 서류 하자 주의(날짜 역전·금액 불일치 등)]를 명확히 구분한 표로 정리해줘.";
+        if (dom.questionInput && !dom.questionInput.value.trim()) {
+          dom.questionInput.value = defaultReviewQ;
+        }
+        var origText = dom.reportRunGeminiBtn.innerHTML;
+        dom.reportRunGeminiBtn.disabled = true;
+        dom.reportRunGeminiBtn.innerHTML = '<i class="bi bi-arrow-repeat spin"></i> <span>2차 심사 분석 중...</span>';
+        try {
+          await handleSendQuestion();
+          renderFullReportIntoModal();
+        } finally {
+          dom.reportRunGeminiBtn.disabled = false;
+          dom.reportRunGeminiBtn.innerHTML = origText;
+        }
       });
     }
   }
@@ -503,6 +556,9 @@
       }
     }
 
+    // (F) 🌟 AI-OCR 광학 오인식(0↔O, 1↔I, HIHO↔HHO/HHHO 등) 및 저신뢰도 항목 자동 사전 진단
+    organized.ocr_recognition_diagnostics = buildOcrDiagnosticsForLlm(root, struct, organized);
+
     // 만약 documents_extracted가 비어있는 경우 (단순 JSON 포맷)
     if (Object.keys(organized.documents_extracted).length === 0 && struct) {
       var safeData = {};
@@ -511,16 +567,7 @@
       if (struct.document_presence) safeData.document_presence = struct.document_presence;
       if (struct.discrepancy_candidates) safeData.discrepancy_candidates = cleanOcrJsonForLlm(struct.discrepancy_candidates);
       if (organized.api_review_summary) safeData.api_review_summary = organized.api_review_summary;
-      return cleanOcrJsonForLlm(safeData);
-    }
-
-    // 만약 documents_extracted가 비어있는 경우 (단순 JSON 포맷)
-    if (Object.keys(organized.documents_extracted).length === 0) {
-      var safeData = {};
-      if (struct.document_keys) safeData.document_keys = struct.document_keys;
-      if (struct.date_checks) safeData.date_checks = struct.date_checks;
-      if (struct.document_presence) safeData.document_presence = struct.document_presence;
-      if (struct.discrepancy_candidates) safeData.discrepancy_candidates = cleanOcrJsonForLlm(struct.discrepancy_candidates);
+      if (organized.ocr_recognition_diagnostics) safeData.ocr_recognition_diagnostics = organized.ocr_recognition_diagnostics;
       return cleanOcrJsonForLlm(safeData);
     }
 
@@ -528,7 +575,117 @@
   }
 
   /**
-   * 3. 시스템 프롬프트 및 파싱 규칙 가이드 생성 (사용자 요구사항 1, 2, 3 반영)
+   * 2-1. AI-OCR 광학 오인식(Homoglyph: 0↔O, 1↔I, HIHO↔HHO/HHHO 등) 및 저신뢰도 필드 자동 진단기
+   */
+  function normalizeOcrHomoglyphSkeleton(str) {
+    if (!str) return "";
+    return String(str)
+      .toUpperCase()
+      .replace(/[\s,.\-_/()]/g, "")
+      .replace(/0/g, "O")
+      .replace(/[1l|]/g, "I")
+      .replace(/5/g, "S")
+      .replace(/8/g, "B")
+      .replace(/2/g, "Z")
+      .replace(/H+I*H+/g, "HH") // HIHO, HHO, HHHO 등 세로획(H/I) 인접 병합·누락 패턴 정규화
+      .replace(/(.)\1+/g, "$1");
+  }
+
+  function buildOcrDiagnosticsForLlm(root, struct, organized) {
+    var diagnostics = {
+      guide_note: "아래 항목들은 실물 서류 오기(Typo)가 아니라 AI-OCR이 스캔 이미지에서 글자를 읽는 과정에서 발생한 전형적인 광학 오인식(숫자 0↔영문 O, 세로획 H/I 병합·누락 등) 또는 저신뢰도(<90%) 추출 항목일 가능성이 높습니다. 2차 심사 시 '실제 불일치 확정'으로 단정하지 말고 '[OCR 판독오류 의심 - 원본 육안 대조 권장]'으로 분류하십시오.",
+      suspected_ocr_misreads: [],
+      low_confidence_fields: []
+    };
+
+    try {
+      // 1) discrepancy_candidates 및 check_results 내 OCR 유사글자(Homoglyph) 비교
+      var candidates = (organized && organized.api_review_summary && Array.isArray(organized.api_review_summary.discrepancy_candidates))
+        ? organized.api_review_summary.discrepancy_candidates
+        : ((struct && Array.isArray(struct.discrepancy_candidates)) ? struct.discrepancy_candidates : []);
+
+      candidates.forEach(function (cand) {
+        if (!cand) return;
+        var reason = String(cand.reason || "").toLowerCase();
+        var itemName = cand.check_item_ko || cand.label || cand.check_item || "";
+        var detail = cand.detail || cand.summary || "";
+        var valsObj = cand.values || cand.documents || {};
+        var valStrings = [];
+
+        if (valsObj && typeof valsObj === "object") {
+          Object.keys(valsObj).forEach(function (k) {
+            var v = valsObj[k];
+            var s = (v && typeof v === "object") ? (v.value || v.text || "") : String(v || "");
+            s = s.trim();
+            if (s && s !== "-" && s !== "null") valStrings.push(k + ": " + s);
+          });
+        }
+
+        var isHomoglyphMatch = false;
+        if (valStrings.length >= 2) {
+          var rawList = valStrings.map(function (kv) { return kv.split(": ").slice(1).join(": "); });
+          var skel0 = normalizeOcrHomoglyphSkeleton(rawList[0]);
+          if (skel0.length >= 4) {
+            isHomoglyphMatch = rawList.every(function (rv) {
+              return normalizeOcrHomoglyphSkeleton(rv) === skel0;
+            }) && !rawList.every(function (rv) { return rv === rawList[0]; });
+          }
+        }
+
+        var hasOcrPatternInDetail =
+          reason.indexOf("unclear") !== -1 ||
+          /0.*O|O.*0|HIHO.*HHO|HHO.*HIHO|HHHO|판독|오인식/i.test(detail);
+
+        if (isHomoglyphMatch || hasOcrPatternInDetail) {
+          diagnostics.suspected_ocr_misreads.push({
+            check_item: itemName,
+            api_reason: cand.reason || "reading_unclear",
+            observed_values: valStrings.length > 0 ? valStrings : detail,
+            ocr_diagnosis: "전형적인 OCR 광학 판독 오인식(0↔O, HIH↔HH/HHH 등) 의심. 서류 재발급 요구 전 원본 PDF 뷰어 육안 확인 권고 대상."
+          });
+        }
+      });
+
+      // 2) steps 내 additional_values 에서 신뢰도 90% 미만 필드 추출
+      var stepsList = (root && Array.isArray(root.output)) ? root.output : ((root && Array.isArray(root.steps)) ? root.steps : []);
+      stepsList.forEach(function (st) {
+        if (!st || !Array.isArray(st.content)) return;
+        var mName = String(st.model || st.step_type || "");
+        if (mName.toLowerCase().indexOf("extract") === -1 && mName.toLowerCase().indexOf("schema") === -1) return;
+        var docName = mName.replace(/^information extract\s*-\s*/i, "").replace(/_schema$/i, "").trim();
+
+        st.content.forEach(function (c) {
+          var av = c && c.additional_values;
+          if (typeof av === "string") {
+            try { av = JSON.parse(av); } catch (e) { av = null; }
+          }
+          if (!av || typeof av !== "object") return;
+          Object.keys(av).forEach(function (fk) {
+            if (fk === "page_ranges" || fk === "document_type") return;
+            var fObj = av[fk];
+            if (fObj && typeof fObj === "object" && typeof fObj.confidence_score === "number") {
+              var pct = Math.round(fObj.confidence_score * 100);
+              if (pct < 90 && fObj._value) {
+                diagnostics.low_confidence_fields.push({
+                  document: docName,
+                  field: fk,
+                  extracted_value: fObj._value,
+                  confidence_percent: pct + "%"
+                });
+              }
+            }
+          });
+        });
+      });
+    } catch (e) {
+      console.warn("[LLM] OCR 진단 생성 중 경고:", e);
+    }
+
+    return diagnostics;
+  }
+
+  /**
+   * 3. 시스템 프롬프트 및 파싱 규칙 가이드 생성 (두괄식 + OCR 판독오류 인지 + 고시인성 표 규칙 반영)
    */
   function buildSystemPromptAndContext(rawPayload, userQuestion) {
     var extractedData = extractKeyDocumentsData(rawPayload);
@@ -536,51 +693,48 @@
 
     // 프롬프트 본문 조립
     var systemPrompt = [
-      "당신은 국제무역, 신용장(UCP 600, ISBP 821) 및 선적서류(L/C, Commercial Invoice, Bill of Lading, Packing List, Insurance Certificate, COO 등) 심사 및 정밀 데이터 분석 전문 AI 어시스턴트입니다.",
+      "당신은 국제무역, 신용장(UCP 600, ISBP 821) 및 선적서류(L/C, Commercial Invoice, Bill of Lading, Packing List, Insurance Certificate, COO 등) 심사 및 정밀 데이터 분석 전문 시니어 AI 심사역입니다.",
       "",
-      "아래는 Upstage AI-OCR 엔진을 통해 사용자의 무역 서류 원본으로부터 추출된 파싱 데이터(JSON)입니다.",
+      "아래는 Upstage AI-OCR 엔진을 통해 사용자의 무역 서류 스캔본으로부터 추출된 파싱 데이터(JSON)입니다.",
       "",
       "==================================================================",
-      "■ [핵심 분석 및 파싱 규칙 (Mandatory Rules)]",
-      "1. 위치값(Coordinates) 절대 무시:",
-      "   - JSON 내에 남아있을 수 있는 바운딩 박스, 좌표값([x, y] 등), 픽셀 위치값은 서류 내용 분석에 전혀 불필요하므로 완전히 무시하십시오.",
-      "2. 서류 원본 데이터 및 1차 API 검토 요약(api_review_summary) 활용 지침:",
-      "   - [기본 원칙]: 서류 원본 추출 데이터(documents_extracted)를 최우선 진실의 근거(Ground Truth)로 삼아 정밀 분석하십시오.",
-      "   - [1차 API 검토 교차검증 질문 시]:",
-      "     만약 사용자가 'API 1차 검토 요약 교차검증'을 질문하거나 API 검토 결과의 타당성을 문의한 경우,",
-      "     'api_review_summary'에 기재된 1차 API 판정(종합 상태, 불일치 의심 목록 discrepancy_candidates, 권고사항)을 서류 원본과 엄밀히 비교 분석하십시오.",
-      "     ① API가 지적한 불일치가 실제로 타당한지(적합/불일치 확정),",
-      "     ② 추출값 오인식이나 서류 맥락 오해로 인한 과잉 지적(오탐/False Positive)인지,",
-      "     ③ 1차 API가 미처 파악하지 못하고 누락한 서류 간 하자나 불일치가 있는지,",
-      "     시니어 신용장 심사역의 관점에서 명확한 표(항목 / 1차 API 판정 / 원본 대조 실상 / 2차 심사 최종 평가 / 조치 의견)와 함께 종합의견을 명료하게 보고하십시오.",
-      "3. 서류 스키마 파싱 지침:",
-      "   - lc_schema: 신용장 조건 (L/C 번호, 개설일, 유효기일, 금액, 선적기한, 분할/환적 조건, 요구서류 등)",
-      "   - commercial_invoice_schema: 상업송장 (송장일자, 품목별 명세, 단가, 수량, 계산 총액, 지급조건, 서명 등)",
-      "   - bill_of_lading_schema: 선하증권 (B/L 일자, 본선적재일 On Board Date, 선박명, 선적항/양하항, 컨테이너/씰 번호, 총중량, 용적 등)",
-      "   - packing_list_schema: 포장명세서 (포장 개수, 포장단위, 순중량 Net Wt, 총중량 Gross Wt, CBM 등)",
-      "   - marine_cargo_insurance_schema: 적하보험증권 (부보금액, 증권일자, 부보조건, 약관 등)",
-      "   - certificate_of_origin_schema: 원산지증명서 (원산지 국가, 수출자, 생산자, 인증번호 등)",
-      "4. 답변 출력 형식 및 시각화 다이어그램 규칙 (엄격 준수):",
-      "   - 결과는 사용자가 한눈에 파악할 수 있도록 마크다운 표(Table) 형태로 정리하여 제공하십시오.",
-      "   - 각 표는 명확한 헤더(예: 서류명, 항목, 기재 내용, 일치/검증 결과, 비고 등)를 포함하십시오.",
-      "   - 서류 발행 순서, 물류 흐름, 당사자 관계도 등 시각화 질문 시 Mermaid 다이어그램(```mermaid ... ```)을 반드시 작성하십시오.",
-      "   ★ Mermaid 다이어그램 문법 필수 지침 (Syntax Error 방지):",
-      "     1) 다이어그램 유형은 반드시 'flowchart TD' 또는 'sequenceDiagram'만 사용하십시오. (journey, gantt 등은 절대 사용 금지)",
-      "     2) flowchart 노드 텍스트: 한글, 날짜, 괄호, 슬래시(/), 콤마 등 모든 텍스트는 반드시 노드 라벨 전체를 큰따옴표(\")로 감싸십시오.",
-      "        [올바른 예]: STEP1[\"신용장 개설 (2026-08-25)\"] --> STEP2[\"상업송장/패킹리스트 작성 (09-02)\"]",
-      "        [틀린 예]: STEP1[신용장 개설 (2026-08-25)] (따옴표 누락 시 구문 분석 오류 발생)",
-      "     3) 노드 ID는 반드시 공백이나 특수문자가 없는 순수 영문/숫자(예: LC, INV, BL, INS, CO, STEP1 등)만 사용하십시오.",
-      "     4) sequenceDiagram 사용 시 화살표(-->>, ->>, ->)를 정확히 사용하고 메시지 내부에 콜론(:)이나 따옴표 충돌이 없도록 하십시오.",
-      "   - 한국어로 정중하고 전문적인 어조(수출입 은행 심사역 스타일)로 명료하게 답변하십시오.",
+      "■ [핵심 분석 및 2차 심사 필수 규칙 (Mandatory Rules)]",
+      "",
+      "1. ★ [두괄식 보고 원칙 - 종합 심사 의견 최상단 배치 (Executive Summary First)]:",
+      "   - 모든 답변은 반드시 **가장 위쪽(첫 번째 섹션)**에 `## 📌 1. 종합 심사 의견 (Executive Summary)`를 배치하는 **두괄식 구조**로 작성하십시오.",
+      "   - 최상단 종합 심사 의견에는 반드시 아래 3가지 핵심 항목을 불릿으로 명확히 제시하십시오:",
+      "     • **최종 2차 심사 판정**: `[조건부 수리 가능 (원본 육안 확인 후 종결)]`, `[심사 보류 (실질 서류 하자 확인 필요)]`, `[적합 (정상 수리 가능)]` 중 명확히 표기",
+      "     • **핵심 요약 (실제 하자 vs OCR 오인식 구분)**: 1차 API가 지적한 항목들 중 몇 건이 **단순 AI-OCR 광학 글자 오인식 의심(0↔O, HIH↔HH 등)**이고, 몇 건이 **실제 UCP 600 / ISBP 821 상 유의미한 검토 대상(날짜 역전, 금액 차이 등)**인지 2~3문장으로 명쾌하게 요약",
+      "     • **심사역 최우선 조치 가이드 (Action Plan)**: ① 화면 우측 [원본 서류 뷰어]에서 육안 대조만으로 즉시 종결 가능한 항목과 ② 실제 수익자/개설은행 확인 및 특약 검토가 필요한 항목을 분리하여 안내",
+      "",
+      "2. ★ [AI-OCR 광학 글자 오인식(Optical Misrecognition) 가능성 필수 반영]:",
+      "   - `documents_extracted` 데이터는 실물 종이 서류 자체가 아니라 **AI-OCR이 스캔 이미지에서 광학적으로 글자를 읽어낸 결과물**입니다.",
+      "   - 따라서 스캔 해상도, 폰트, 인장/선 겹침 등으로 인해 **OCR이 글자 추출을 잘못했을 가능성**을 반드시 염두에 두고 2차 심사를 수행하십시오.",
+      "   - **대표적인 OCR 판독 오류 패턴 (절대 실제 서류 오기로 성급히 단정 금지)**:",
+      "     ① 숫자 `0` ↔ 영문 대문자 `O`/`D`/`Q` 혼동 (예: `M0241608NS00510` ↔ `MO241608NS00510`, `POBUTA0260881512` ↔ `POBUTAO260881512`)",
+      "     ② 세로획 문자(`H`, `I`, `l`, `1`)의 병합·누락·중복 판독 (예: `HIHO` ↔ `HHO` 또는 `HHHO`, `YE26A1069HIHO10-7A` ↔ `YE26A1069HHO10-7A`)",
+      "     ③ 유사 자형 혼동 (`5`↔`S`, `8`↔`B`, `2`↔`Z`, `.`↔`,`) 및 JSON 내 `ocr_recognition_diagnostics.suspected_ocr_misreads`에 표시된 항목",
+      "   - **판정 기준**:",
+      "     • 앞뒤 번호 체계나 상호명 맥락이 동일한데 위와 같은 **전형적인 OCR 유사 글자 차이**만 있거나 1차 API가 `reading_unclear`로 분류한 경우, 이를 **'불일치 확정 / 서류 재발급 필수'로 단정하지 마십시오.**",
+      "     • 반드시 **`[OCR 판독오류 의심]`**으로 판정하고, *'실제 서류상 오기라기보다 AI-OCR이 스캔본에서 숫자 0을 영문 O로(또는 HIHO를 HHO/HHHO로) 잘못 판독했을 가능성이 매우 높으므로, 서류 정정을 요구하기 전에 [원본 서류 뷰어]에서 육안으로 확인하여 정상 기재 시 적합 처리'*하도록 실무적인 해법을 제시하십시오.",
+      "     • 반면, **날짜 선후관계 위반**(예: 보험증권 발행일이 선적일보다 늦음 - UCP 600 제28조), **금액/수량 계산 불일치**, **완전히 다른 조건 기재** 등 광학 오인식으로 설명될 수 없는 항목은 **`[실제 하자 주의]`** 또는 **`[조건 확인 필요]`**로 엄격히 구분하여 지적하십시오.",
+      "",
+      "3. ★ [가독성 및 시인성 극대화 출력 규칙]:",
+      "   - 섹션 제목은 `## 📌 1. 종합 심사 의견 (Executive Summary)`, `## 🔍 2. 1차 API 지적 항목 정밀 교차검증 표`, `## 🛡️ 3. 주요 무역 조건 추가 검증 및 리스크 분석`과 같이 번호와 아이콘을 붙여 명확히 구분하십시오.",
+      "   - 표(Table) 작성 시 `서류별 추출값 비교` 열에는 각 서류의 값을 한 줄에 뭉뚱그리지 말고 `<br>` 태그를 사용해 `• L/C: \`값\`<br>• 송장: \`값\`` 형태로 줄바꿈하여 한눈에 비교되게 하십시오.",
+      "   - 표의 `2차 심사 최종 평가` 열 첫머리에는 반드시 다음 4가지 표준 배지 키워드 중 하나를 대괄호와 함께 명시하십시오:",
+      "     **`[적합]`**, **`[OCR 판독오류 의심]`**, **`[조건 확인 필요]`**, **`[실제 하자 주의]`**",
+      "   - 위치좌표(Coordinates, Bounding Box)는 완전히 무시하십시오.",
+      "   - 서류 발행 순서, 물류 흐름 등 다이어그램 요청 시에만 Mermaid(`flowchart TD` 또는 `sequenceDiagram`, 모든 노드 라벨은 큰따옴표 `\"`로 감쌈)를 작성하십시오.",
       "==================================================================",
       "",
-      "■ [추출된 서류 JSON 데이터]:",
+      "■ [추출된 서류 JSON 데이터 (OCR 진단 정보 포함)]:",
       "```json",
       jsonString,
       "```",
       "",
       "■ [사용자 질의]:",
-      userQuestion ? userQuestion.trim() : "(질문 내용이 없습니다. 서류의 핵심 내용 요약 및 서류별 주요 정보 비교표를 작성해주세요.)"
+      userQuestion ? userQuestion.trim() : "(질문 내용이 없습니다. 두괄식으로 종합 심사 의견을 최상단에 제시하고 서류별 주요 정보 비교표를 작성해주세요.)"
     ].join("\n");
 
     return systemPrompt;
@@ -724,7 +878,7 @@
   }
 
   /**
-   * 6. 마크다운 및 Mermaid 다이어그램 렌더링 (사용자 요구사항 3 반영)
+   * 6. 마크다운 및 Mermaid 다이어그램 렌더링 (두괄식 재배치 + 고시인성 배지 후처리 반영)
    */
   function renderApiResponse(markdownText, modelName) {
     if (!dom.responseContent) return;
@@ -749,17 +903,8 @@
     // 결과 HTML 주입
     dom.responseContent.innerHTML = renderedHtml;
 
-    // 테이블 클래스 부여 및 반응형 래핑
-    var tables = dom.responseContent.querySelectorAll("table");
-    tables.forEach(function (tbl) {
-      tbl.classList.add("llm-result-table");
-      if (!tbl.parentElement.classList.contains("llm-table-responsive")) {
-        var wrapper = document.createElement("div");
-        wrapper.className = "llm-table-responsive";
-        tbl.parentNode.insertBefore(wrapper, tbl);
-        wrapper.appendChild(tbl);
-      }
-    });
+    // 🌟 고시인성 UI 후처리 및 두괄식(종합 심사 의견 최상단 카드화) 자동 적용
+    enhanceRenderedLlmDom(dom.responseContent);
 
     // Mermaid 다이어그램 렌더링
     renderMermaidDiagrams();
@@ -768,6 +913,395 @@
     if (dom.responseWrapper) {
       dom.responseWrapper.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
+  }
+
+  /**
+   * 6-1. Gemini 응답 DOM 가시성 강화 및 두괄식(종합의견 최상단 배치) 후처리 엔진
+   */
+  function decorateStatusBadgesInHtml(htmlStr) {
+    if (!htmlStr) return "";
+    var out = htmlStr;
+
+    // 1) 1차 API 사유 코드 배지화
+    out = out.replace(/\breading_unclear\b/gi, '<span class="llm-api-tag tag-unclear"><i class="bi bi-eyeglasses"></i> 판독 불명확 (reading_unclear)</span>');
+    out = out.replace(/\bfield_missing\b/gi, '<span class="llm-api-tag tag-missing"><i class="bi bi-question-circle"></i> 항목 누락 의심 (field_missing)</span>');
+    out = out.replace(/\bvalue_mismatch\b/gi, '<span class="llm-api-tag tag-mismatch"><i class="bi bi-exclamation-diamond"></i> 값 불일치 (value_mismatch)</span>');
+
+    // 2) 2차 심사 표준 판정 배지화
+    out = out.replace(/\[?\s*(?:🔎\s*)?OCR\s*(?:판독\s*오류|오인식)\s*의심[^\]]*\]?/gi,
+      '<span class="llm-verdict-badge badge-v-ocr"><i class="bi bi-eye-fill"></i> OCR 판독오류 의심 (원본 육안확인)</span>');
+    out = out.replace(/\[\s*적합(?:\s*\(Match\))?\s*\]/gi,
+      '<span class="llm-verdict-badge badge-v-ok"><i class="bi bi-check-circle-fill"></i> 적합 (Match)</span>');
+    out = out.replace(/\[\s*(?:조건\s*)?확인\s*필요\s*\]/gi,
+      '<span class="llm-verdict-badge badge-v-warn"><i class="bi bi-exclamation-triangle-fill"></i> 조건 확인 필요</span>');
+    out = out.replace(/\[\s*(?:✖\s*)?실제\s*하자\s*주의[^\]]*\]/gi,
+      '<span class="llm-verdict-badge badge-v-crit"><i class="bi bi-x-octagon-fill"></i> 실제 하자 주의</span>');
+    out = out.replace(/타당함\s*\((?:중대\s*하자|불일치\s*확정)\)/gi,
+      '<span class="llm-verdict-badge badge-v-crit"><i class="bi bi-x-octagon-fill"></i> 중대 검토 / 실제 하자 주의</span>');
+
+    return out;
+  }
+
+  function enhanceRenderedLlmDom(containerEl) {
+    if (!containerEl) return;
+
+    // 1) 테이블 클래스 부여, 셀 내부 불릿 줄바꿈 정리, 상태 배지 하이라이트
+    var tables = containerEl.querySelectorAll("table");
+    tables.forEach(function (tbl) {
+      tbl.classList.add("llm-result-table");
+      if (!tbl.parentElement.classList.contains("llm-table-responsive")) {
+        var wrapper = document.createElement("div");
+        wrapper.className = "llm-table-responsive";
+        tbl.parentNode.insertBefore(wrapper, tbl);
+        wrapper.appendChild(tbl);
+      }
+
+      var cells = tbl.querySelectorAll("td");
+      cells.forEach(function (td) {
+        var cellHtml = td.innerHTML;
+        // 셀 내부 '•' 항목들을 깔끔한 블록 라인으로 분리
+        if (cellHtml.indexOf("•") !== -1) {
+          var parts = cellHtml.split(/(?:<br\s*\/?>|\n)*\s*•\s*/);
+          if (parts.length > 1) {
+            var prefix = parts[0].trim();
+            var bulletHtml = parts.slice(1).map(function (p) {
+              return '<div class="llm-cell-bullet-row"><span class="bullet-dot">•</span><span>' + p.trim() + '</span></div>';
+            }).join("");
+            cellHtml = (prefix ? '<div class="llm-cell-prefix">' + prefix + '</div>' : "") + bulletHtml;
+          }
+        }
+        td.innerHTML = decorateStatusBadgesInHtml(cellHtml);
+      });
+    });
+
+    // 2) 일반 리스트(li) 및 문단(p) 내 판정 키워드 배지화
+    var textBlocks = containerEl.querySelectorAll("li, p");
+    textBlocks.forEach(function (el) {
+      if (el.closest("table")) return;
+      el.innerHTML = decorateStatusBadgesInHtml(el.innerHTML);
+    });
+
+    // 3) 🌟 두괄식 보장: '종합 심사 의견 / 종합 의견 / 결론 (Executive Summary)' 섹션을 찾아 최상단 하이라이트 카드로 승격
+    var headings = Array.prototype.slice.call(containerEl.querySelectorAll("h1, h2, h3"));
+    var summaryHeading = null;
+    for (var i = 0; i < headings.length; i++) {
+      var hText = (headings[i].textContent || "").trim();
+      if (/종합\s*(?:심사\s*)?(?:의견|결론|판정|요약)|Executive\s*Summary|결론\s*및\s*조치|최종\s*판정/i.test(hText)) {
+        summaryHeading = headings[i];
+        break;
+      }
+    }
+
+    if (summaryHeading && summaryHeading.parentNode === containerEl) {
+      var execCard = document.createElement("div");
+      execCard.className = "llm-exec-summary-card";
+
+      var ribbon = document.createElement("div");
+      ribbon.className = "llm-exec-card-ribbon";
+      ribbon.innerHTML = [
+        '<div class="ribbon-left"><i class="bi bi-stars"></i> <span>두괄식 핵심 결론 · 2차 종합 심사 의견 (Executive Summary)</span></div>',
+        '<span class="ribbon-tag">AI 2차 심사 요약</span>'
+      ].join("");
+
+      var bodyWrap = document.createElement("div");
+      bodyWrap.className = "llm-exec-card-body";
+
+      // summaryHeading 다음 형제 노드들을 다음 h1/h2/h3 또는 구분선 전까지 수집
+      var nodesToMove = [];
+      var cur = summaryHeading.nextSibling;
+      while (cur) {
+        if (cur.nodeType === 1) {
+          var tag = cur.tagName.toLowerCase();
+          if (tag === "h1" || tag === "h2" || tag === "h3") break;
+          if (tag === "hr") {
+            var toRemoveHr = cur;
+            cur = cur.nextSibling;
+            if (toRemoveHr.parentNode) toRemoveHr.parentNode.removeChild(toRemoveHr);
+            break;
+          }
+          // 만약 표가 들어있다면 표는 상세 섹션에 남겨둠
+          if (cur.classList && cur.classList.contains("llm-table-responsive")) break;
+        }
+        nodesToMove.push(cur);
+        cur = cur.nextSibling;
+      }
+
+      // 기존 summaryHeading 제거 후 카드 내부로 이동
+      if (summaryHeading.parentNode) {
+        summaryHeading.parentNode.removeChild(summaryHeading);
+      }
+      nodesToMove.forEach(function (n) {
+        bodyWrap.appendChild(n);
+      });
+
+      execCard.appendChild(ribbon);
+      execCard.appendChild(bodyWrap);
+
+      // containerEl의 가장 위쪽(첫 번째 자식 앞)에 배치 (두괄식 강제 보장!)
+      containerEl.insertBefore(execCard, containerEl.firstChild);
+    }
+
+    // 4) 불필요한 연속 <hr> 정리 및 섹션 타이틀 꾸미기
+    var hrs = containerEl.querySelectorAll("hr");
+    hrs.forEach(function (hr) {
+      hr.className = "llm-section-divider";
+    });
+    var remainHeadings = containerEl.querySelectorAll("h2, h3");
+    remainHeadings.forEach(function (h) {
+      h.classList.add("llm-styled-section-heading");
+    });
+  }
+
+  /**
+   * 6-2. 🌟 신용장 무역서류 AI 1·2차 전체 결과 종합 보고서 생성기 (모달 뷰 / 인쇄·PDF / HTML 저장)
+   */
+  function getReportMetadata() {
+    var norm = currentNormalizedRef || window.currentNormalizedData || {};
+    var dk = norm.document_keys || {};
+    var dc = norm.date_checks || {};
+    var fileInfoText = getDomText("fileInfo") || "선적서류 세트";
+    var cleanFileName = fileInfoText.split("\n")[0].replace(/^\[[^\]]+\]\s*/, "").trim() || "무역서류_점검건.pdf";
+
+    return {
+      reportDate: new Date().toLocaleString("ko-KR"),
+      fileName: cleanFileName,
+      lcNo: dk.lc_number || dk.credit_number || "-",
+      invoiceNo: dk.invoice_number || "-",
+      blNo: dk.bl_number || dk.bill_of_lading_number || "-",
+      overallStatus: getDomText("overallStatusDesc") || norm.overall_status || "검토 필요",
+      alertLevel: getDomText("alertLevelDesc") || norm.overall_alert_level || "주의",
+      ocrReliability: getDomText("ocrReliabilityScore") || "양호",
+      oneLineSummary: getDomText("oneLineSummary") || norm.one_line_summary || "-",
+      recommendedAction: getDomText("recommendedAction") || norm.recommended_action || "-",
+      dateStatus: dc.date_sequence_status || "-",
+      dateNotes: dc.date_sequence_notes || "-",
+      llmModel: (dom.modelUsedBadge && dom.modelUsedBadge.textContent) || (dom.modelSelect && dom.modelSelect.value) || DEFAULT_MODEL
+    };
+  }
+
+  function buildFullReportInnerHtml() {
+    var meta = getReportMetadata();
+    var hasGeminiAnswer = !!(lastGeneratedRawText && dom.responseContent && dom.responseContent.innerHTML.trim());
+    var geminiRenderedHtml = hasGeminiAnswer
+      ? dom.responseContent.innerHTML
+      : '<div class="report-empty-gemini-notice">' +
+        '  <i class="bi bi-robot"></i>' +
+        '  <div>' +
+        '    <strong>아직 2차 AI 심층 심사(Gemini)가 실행되지 않았습니다.</strong>' +
+        '    <p>상단 툴바의 <b>[2차 AI 심층 심사 자동 생성]</b> 버튼을 누르면 OCR 광학 오인식(0↔O, HIHO↔HHO 등) 감안 교차검증 의견이 이 보고서 최상단에 두괄식으로 즉시 반영됩니다.</p>' +
+        '  </div>' +
+        '</div>';
+
+    // 화면의 서류 간 일치성 비교 매트릭스 테이블 복사 (클릭 이벤트 제외, 순수 보고서 표 형태)
+    var matrixTableEl = document.querySelector(".comparison-table");
+    var matrixHtml = matrixTableEl
+      ? '<table class="report-matrix-table">' + matrixTableEl.innerHTML + '</table>'
+      : '<p class="report-muted">비교 매트릭스 데이터가 없습니다.</p>';
+
+    // 주요 문서 번호 및 타임라인 요약
+    var docKeysEl = document.getElementById("documentKeys");
+    var docKeysHtml = docKeysEl ? docKeysEl.innerHTML : "-";
+
+    var statusColorClass = "status-warn";
+    if (meta.overallStatus.indexOf("일치") >= 0 && meta.overallStatus.indexOf("불일치") === -1) {
+      statusColorClass = "status-ok";
+    } else if (meta.overallStatus.indexOf("불일치") >= 0 || meta.overallStatus.indexOf("보류") >= 0) {
+      statusColorClass = "status-crit";
+    }
+
+    return [
+      '<div class="formal-report-sheet" id="formalReportSheet">',
+      '  <!-- 보고서 상단 헤더 & 결재란 -->',
+      '  <div class="formal-report-header">',
+      '    <div class="formal-report-title-block">',
+      '      <div class="formal-report-eyebrow">KDB AI-OCR TRADE FINANCE INSPECTION REPORT</div>',
+      '      <h1 class="formal-report-main-title">신용장 무역서류 AI 1·2차 종합 심사 보고서</h1>',
+      '      <p class="formal-report-subtitle">Upstage AI-OCR (Config v20) 1차 정밀 추출 및 Google Gemini 2차 심사역 교차검증 통합 리포트</p>',
+      '    </div>',
+      '    <table class="formal-approval-box">',
+      '      <thead><tr><th>담 당</th><th>심사역</th><th>팀 장</th><th>부점장</th></tr></thead>',
+      '      <tbody><tr><td>AI 자동검증</td><td></td><td></td><td></td></tr></tbody>',
+      '    </table>',
+      '  </div>',
+      '',
+      '  <!-- 기본 서류 메타정보 요약 표 -->',
+      '  <table class="formal-meta-table">',
+      '    <tbody>',
+      '      <tr>',
+      '        <th>점검 일시</th><td>' + escapeHtml(meta.reportDate) + '</td>',
+      '        <th>대상 파일명</th><td><strong>' + escapeHtml(meta.fileName) + '</strong></td>',
+      '        <th>OCR 신뢰도</th><td>' + escapeHtml(meta.ocrReliability) + '</td>',
+      '      </tr>',
+      '      <tr>',
+      '        <th>신용장 번호 (L/C)</th><td><code>' + escapeHtml(meta.lcNo) + '</code></td>',
+      '        <th>상업송장 번호</th><td><code>' + escapeHtml(meta.invoiceNo) + '</code></td>',
+      '        <th>선하증권 번호 (B/L)</th><td><code>' + escapeHtml(meta.blNo) + '</code></td>',
+      '      </tr>',
+      '    </tbody>',
+      '  </table>',
+      '',
+      '  <!-- Ⅰ. [두괄식] 1·2차 종합 심사 결론 요약 -->',
+      '  <section class="formal-report-section">',
+      '    <h2 class="formal-section-title"><span class="sec-num">Ⅰ</span> [두괄식] 종합 심사 판정 및 핵심 요약 (Executive Summary)</h2>',
+      '    <div class="formal-exec-grid">',
+      '      <div class="formal-exec-box ' + statusColorClass + '">',
+      '        <div class="exec-box-label">1차 AI-OCR 종합 판정</div>',
+      '        <div class="exec-box-status">' + escapeHtml(meta.overallStatus) + ' <span class="exec-sub-alert">(' + escapeHtml(meta.alertLevel) + ')</span></div>',
+      '        <div class="exec-box-desc"><strong>핵심 요약:</strong> ' + escapeHtml(meta.oneLineSummary) + '</div>',
+      '        <div class="exec-box-action"><strong>1차 권고 조치:</strong> ' + escapeHtml(meta.recommendedAction) + '</div>',
+      '      </div>',
+      '    </div>',
+      '  </section>',
+      '',
+      '  <!-- Ⅱ. 2차 AI (Gemini) 심층 교차검증 및 OCR 판독오류 감안 심사 결과 -->',
+      '  <section class="formal-report-section">',
+      '    <h2 class="formal-section-title"><span class="sec-num">Ⅱ</span> 2차 AI 심층 교차검증 결과 (OCR 오인식 감안 · 두괄식 상세 의견)</h2>',
+      '    <div class="formal-gemini-report-body llm-markdown-body">' + geminiRenderedHtml + '</div>',
+      '  </section>',
+      '',
+      '  <!-- Ⅲ. 서류 간 주요 항목 대조 매트릭스 전체 내역 -->',
+      '  <section class="formal-report-section page-break-before">',
+      '    <h2 class="formal-section-title"><span class="sec-num">Ⅲ</span> 6대 무역서류 항목별 정밀 대조표 (Comparison Matrix)</h2>',
+      '    <p class="formal-section-note">* 주황색 강조(! 표시) 셀은 AI-OCR Extract 신뢰도가 90% 미만인 항목으로 원본 육안 대조가 권장됩니다.</p>',
+      '    <div class="formal-matrix-wrap">' + matrixHtml + '</div>',
+      '  </section>',
+      '',
+      '  <!-- Ⅳ. 주요 문서 식별번호 및 일자 흐름 요약 -->',
+      '  <section class="formal-report-section">',
+      '    <h2 class="formal-section-title"><span class="sec-num">Ⅳ</span> 주요 문서 번호 및 서류 발행일자 흐름</h2>',
+      '    <div class="formal-sub-card">',
+      '      <div class="formal-sub-title">1) 추출된 주요 문서 번호</div>',
+      '      <div class="formal-keys-wrap">' + docKeysHtml + '</div>',
+      '      <div class="formal-sub-title" style="margin-top:14px;">2) 서류 간 날짜 흐름 판정 (' + escapeHtml(meta.dateStatus) + ')</div>',
+      '      <div class="formal-date-note">' + escapeHtml(meta.dateNotes) + '</div>',
+      '    </div>',
+      '  </section>',
+      '',
+      '  <footer class="formal-report-footer">',
+      '    <div>본 보고서는 Upstage AI-OCR (v20) 및 Google Gemini (' + escapeHtml(meta.llmModel) + ') 기반 무역서류 자동 심사 플랫폼에서 생성되었습니다.</div>',
+      '    <div>출력 일시: ' + escapeHtml(meta.reportDate) + '</div>',
+      '  </footer>',
+      '</div>'
+    ].join("\n");
+  }
+
+  function renderFullReportIntoModal() {
+    if (!dom.reportBody) return;
+    dom.reportBody.innerHTML = buildFullReportInnerHtml();
+  }
+
+  function openFullInspectionReportModal() {
+    if (!dom.reportModal) cacheDomElements();
+    if (!dom.reportModal) return;
+    renderFullReportIntoModal();
+    dom.reportModal.style.display = "flex";
+  }
+
+  function closeFullInspectionReportModal() {
+    if (dom.reportModal) {
+      dom.reportModal.style.display = "none";
+    }
+  }
+
+  function buildStandaloneReportDocumentHtml() {
+    var innerSheet = buildFullReportInnerHtml();
+    var meta = getReportMetadata();
+    return [
+      '<!DOCTYPE html>',
+      '<html lang="ko">',
+      '<head>',
+      '  <meta charset="UTF-8" />',
+      '  <title>신용장 무역서류 AI 종합 심사 보고서 - ' + escapeHtml(meta.fileName) + '</title>',
+      '  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">',
+      '  <style>',
+      '    * { box-sizing: border-box; }',
+      '    body { font-family: "Pretendard", "Malgun Gothic", -apple-system, BlinkMacSystemFont, sans-serif; color: #0f172a; background: #f1f5f9; margin: 0; padding: 24px; line-height: 1.55; }',
+      '    .formal-report-sheet { max-width: 1080px; margin: 0 auto; background: #ffffff; padding: 36px 40px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }',
+      '    .formal-report-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; border-bottom: 3px solid #1e293b; padding-bottom: 18px; margin-bottom: 20px; }',
+      '    .formal-report-eyebrow { font-size: 11px; font-weight: 800; color: #2563eb; letter-spacing: 1px; margin-bottom: 4px; }',
+      '    .formal-report-main-title { font-size: 24px; font-weight: 800; margin: 0 0 6px 0; color: #0f172a; }',
+      '    .formal-report-subtitle { font-size: 12.5px; color: #64748b; margin: 0; }',
+      '    .formal-approval-box { border-collapse: collapse; font-size: 11.5px; text-align: center; flex-shrink: 0; }',
+      '    .formal-approval-box th, .formal-approval-box td { border: 1px solid #94a3b8; width: 64px; }',
+      '    .formal-approval-box th { background: #f8fafc; padding: 4px 6px; font-weight: 700; color: #334155; }',
+      '    .formal-approval-box td { height: 48px; color: #64748b; font-size: 10.5px; }',
+      '    .formal-meta-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 24px; }',
+      '    .formal-meta-table th, .formal-meta-table td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }',
+      '    .formal-meta-table th { background: #f8fafc; font-weight: 700; color: #334155; width: 13%; white-space: nowrap; }',
+      '    .formal-report-section { margin-bottom: 28px; }',
+      '    .formal-section-title { font-size: 16px; font-weight: 800; color: #0f172a; margin: 0 0 12px 0; padding-bottom: 8px; border-bottom: 2px solid #e2e8f0; display: flex; align-items: center; gap: 8px; }',
+      '    .formal-section-title .sec-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #1e40af; color: #fff; font-size: 13px; }',
+      '    .formal-exec-box { padding: 16px 20px; border-radius: 10px; border-left: 5px solid #f59e0b; background: #fffbeb; }',
+      '    .formal-exec-box.status-ok { border-left-color: #10b981; background: #ecfdf5; }',
+      '    .formal-exec-box.status-crit { border-left-color: #ef4444; background: #fef2f2; }',
+      '    .exec-box-label { font-size: 11.5px; font-weight: 700; color: #64748b; }',
+      '    .exec-box-status { font-size: 18px; font-weight: 800; color: #0f172a; margin: 4px 0 8px 0; }',
+      '    .exec-box-desc, .exec-box-action { font-size: 13px; margin-top: 4px; color: #1e293b; }',
+      '    .llm-exec-summary-card { border: 2px solid #2563eb; border-radius: 10px; background: #eff6ff; margin-bottom: 18px; overflow: hidden; }',
+      '    .llm-exec-card-ribbon { background: linear-gradient(90deg, #1d4ed8, #4f46e5); color: #fff; padding: 10px 16px; font-weight: 800; font-size: 13.5px; display: flex; justify-content: space-between; align-items: center; }',
+      '    .llm-exec-card-body { padding: 14px 18px; font-size: 13.5px; }',
+      '    table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 12px 0; }',
+      '    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }',
+      '    th { background: #f1f5f9; font-weight: 700; }',
+      '    .llm-verdict-badge, .llm-api-tag, .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }',
+      '    .badge-v-ok, .badge-ok { background: #dcfce7; color: #166534; }',
+      '    .badge-v-ocr { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }',
+      '    .badge-v-warn, .badge-warn { background: #fef3c7; color: #92400e; }',
+      '    .badge-v-crit, .badge-crit { background: #fee2e2; color: #991b1b; }',
+      '    .tag-unclear { background: #e0e7ff; color: #3730a3; }',
+      '    .tag-missing { background: #fef3c7; color: #92400e; }',
+      '    .tag-mismatch { background: #fee2e2; color: #991b1b; }',
+      '    .cell-val-low-conf { background: #fff7ed; color: #c2410c; border: 1px solid #f97316; padding: 1px 6px; border-radius: 4px; font-weight: 700; }',
+      '    .formal-keys-wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }',
+      '    .kv-item { display: inline-flex; gap: 6px; padding: 4px 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; }',
+      '    .formal-report-footer { margin-top: 30px; padding-top: 14px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: 11.5px; color: #64748b; }',
+      '    @media print { body { background: #fff; padding: 0; } .formal-report-sheet { box-shadow: none; padding: 10mm; max-width: 100%; } .page-break-before { page-break-before: always; } }',
+      '  </style>',
+      '</head>',
+      '<body>',
+      innerSheet,
+      '</body>',
+      '</html>'
+    ].join("\n");
+  }
+
+  function printFullReport() {
+    var htmlDoc = buildStandaloneReportDocumentHtml();
+    var printWin = window.open("", "_blank", "width=1100,height=850");
+    if (!printWin) {
+      window.print();
+      return;
+    }
+    printWin.document.open();
+    printWin.document.write(htmlDoc);
+    printWin.document.close();
+    setTimeout(function () {
+      printWin.focus();
+      printWin.print();
+    }, 450);
+  }
+
+  function downloadFullReportHtml() {
+    var htmlDoc = buildStandaloneReportDocumentHtml();
+    var meta = getReportMetadata();
+    var now = new Date();
+    var dateStr = now.getFullYear() +
+      String(now.getMonth() + 1).padStart(2, "0") +
+      String(now.getDate()).padStart(2, "0") + "_" +
+      String(now.getHours()).padStart(2, "0") +
+      String(now.getMinutes()).padStart(2, "0");
+    var safeFile = meta.fileName.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9가-힣_-]/g, "_");
+    var filename = "AI심사보고서_" + safeFile + "_" + dateStr + ".html";
+
+    var blob = new Blob([htmlDoc], { type: "text/html;charset=utf-8;" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   // HTML 이스케이프 헬퍼

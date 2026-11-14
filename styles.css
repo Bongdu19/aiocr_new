@@ -3878,5 +3878,144 @@ details.raw-json-details[open] {
   word-break: keep-all;
 }
 
+.extract-conf-warn-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(249, 115, 22, 0.25);
+  color: #fdba74;
+  border: 1px solid rgba(251, 146, 60, 0.5);
+  margin-left: 2px;
+}
+
+/* ==========================================================================
+   🟠 Extract 신뢰도 90% 미만 항목 강조 색상 (Low-Confidence Item Highlight)
+   ========================================================================== */
+.cell-val.cell-val-low-conf {
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%) !important;
+  color: #c2410c !important;
+  border: 1.5px solid #f97316 !important;
+  font-weight: 700 !important;
+  box-shadow: 0 1px 4px rgba(249, 115, 22, 0.18);
+  position: relative;
+}
+
+.cell-val.cell-val-low-conf::after {
+  content: "!";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: #ea580c;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.clickable-cell.cell-low-conf:hover .cell-val.cell-val-low-conf {
+  background: #fed7aa !important;
+  color: #9a3412 !important;
+  border-color: #ea580c !important;
+  box-shadow: 0 3px 8px rgba(234, 88, 12, 0.28);
+}
+
+.mobile-doc-item.cell-low-conf {
+  border-color: rgba(249, 115, 22, 0.6) !important;
+  background: rgba(255, 247, 237, 0.75) !important;
+}
+
+.kv-item.low-conf-item {
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%) !important;
+  border: 1.5px solid #f97316 !important;
+  box-shadow: 0 1px 4px rgba(249, 115, 22, 0.16);
+}
+
+.kv-item.low-conf-item .kv-key {
+  color: #9a3412 !important;
+}
+
+.kv-item.low-conf-item .kv-value {
+  color: #c2410c !important;
+  font-weight: 800 !important;
+}
+
+.doc-box.low-conf-item {
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%) !important;
+  border: 1.5px solid #f97316 !important;
+  box-shadow: 0 1px 4px rgba(249, 115, 22, 0.16);
+}
+
+.doc-box.low-conf-item .doc-box-label {
+  color: #9a3412 !important;
+}
+
+.doc-box.low-conf-item .doc-box-val {
+  color: #c2410c !important;
+  font-weight: 800 !important;
+}
+
+.checklist-observed-box.low-conf-item {
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%) !important;
+  border: 1.5px solid #f97316 !important;
+}
+
+.checklist-observed-box.low-conf-item .checklist-observed-label,
+.checklist-observed-box.low-conf-item .checklist-observed-val {
+  color: #c2410c !important;
+  font-weight: 700 !important;
+}
+
+[data-theme="dark"] .cell-val.cell-val-low-conf {
+  background: rgba(249, 115, 22, 0.22) !important;
+  color: #fdba74 !important;
+  border: 1.5px solid #fb923c !important;
+  box-shadow: 0 1px 6px rgba(249, 115, 22, 0.25);
+}
+
+[data-theme="dark"] .cell-val.cell-val-low-conf::after {
+  background: #fb923c;
+  color: #0f172a;
+}
+
+[data-theme="dark"] .clickable-cell.cell-low-conf:hover .cell-val.cell-val-low-conf {
+  background: rgba(249, 115, 22, 0.34) !important;
+  color: #ffedd5 !important;
+  border-color: #fdba74 !important;
+}
+
+[data-theme="dark"] .mobile-doc-item.cell-low-conf {
+  border-color: rgba(251, 146, 60, 0.6) !important;
+  background: rgba(249, 115, 22, 0.12) !important;
+}
+
+[data-theme="dark"] .kv-item.low-conf-item,
+[data-theme="dark"] .doc-box.low-conf-item,
+[data-theme="dark"] .checklist-observed-box.low-conf-item {
+  background: rgba(249, 115, 22, 0.2) !important;
+  border: 1.5px solid #fb923c !important;
+}
+
+[data-theme="dark"] .kv-item.low-conf-item .kv-key,
+[data-theme="dark"] .doc-box.low-conf-item .doc-box-label {
+  color: #fed7aa !important;
+}
+
+[data-theme="dark"] .kv-item.low-conf-item .kv-value,
+[data-theme="dark"] .doc-box.low-conf-item .doc-box-val,
+[data-theme="dark"] .checklist-observed-box.low-conf-item .checklist-observed-label,
+[data-theme="dark"] .checklist-observed-box.low-conf-item .checklist-observed-val {
+  color: #fdba74 !important;
+}
+
+
 
 

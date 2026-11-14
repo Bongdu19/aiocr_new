@@ -867,12 +867,13 @@ function formatDocValue(val) {
   return str;
 }
 
-function formatTableCellHtml(val) {
+function formatTableCellHtml(val, confPct) {
   if (val == null || val === "" || val === "-") {
     return '<span class="cell-val cell-val-subtle">-</span>';
   }
   var str = cleanText(val);
   var lower = str.toLowerCase().trim();
+  var lowConfClass = (confPct != null && confPct < 90) ? " cell-val-low-conf" : "";
 
   // 1. 부정어/결손 상태 (없음, 미제공, 미구비, 미제출, 누락 등 ➔ Warning 주황색 / 불일치 ➔ 빨간색)
   var isMissing = lower === "missing" || lower === "mismatch" ||
@@ -882,10 +883,10 @@ function formatTableCellHtml(val) {
 
   if (isMissing) {
     if (lower.indexOf("불일치") >= 0 || lower === "mismatch" || lower === "fail" || lower.indexOf("오류") >= 0) {
-      return '<span class="cell-val cell-val-crit"><i class="bi bi-x-octagon-fill"></i> ' + escapeHtml(str) + '</span>';
+      return '<span class="cell-val cell-val-crit' + lowConfClass + '"><i class="bi bi-x-octagon-fill"></i> ' + escapeHtml(str) + '</span>';
     }
     // 사용자 핵심 요구사항: '없음'이면 주의해야 하니 warning 색상 적용
-    return '<span class="cell-val cell-val-warn"><i class="bi bi-exclamation-triangle-fill"></i> ' + escapeHtml(str) + '</span>';
+    return '<span class="cell-val cell-val-warn' + lowConfClass + '"><i class="bi bi-exclamation-triangle-fill"></i> ' + escapeHtml(str) + '</span>';
   }
 
   // 2. 긍정어/존재 상태 (있음, 구비됨, 제공, 일치, 제출됨, 보유 ➔ OK 초록색)
@@ -894,12 +895,12 @@ function formatTableCellHtml(val) {
                   lower.indexOf("제출됨") >= 0 || lower.indexOf("보유") >= 0 || lower.indexOf("일치") >= 0 || lower.indexOf("충족") >= 0;
 
   if (isPresent) {
-    return '<span class="cell-val cell-val-ok"><i class="bi bi-check-circle-fill"></i> ' + escapeHtml(str) + '</span>';
+    return '<span class="cell-val cell-val-ok' + lowConfClass + '"><i class="bi bi-check-circle-fill"></i> ' + escapeHtml(str) + '</span>';
   }
 
   // 3. 확인 필요 / 검토 필요 (Warning 주황색)
   if (lower === "unclear" || lower.indexOf("확인") >= 0 || lower.indexOf("검토") >= 0 || lower.indexOf("주의") >= 0) {
-    return '<span class="cell-val cell-val-warn"><i class="bi bi-question-circle-fill"></i> ' + escapeHtml(str) + '</span>';
+    return '<span class="cell-val cell-val-warn' + lowConfClass + '"><i class="bi bi-question-circle-fill"></i> ' + escapeHtml(str) + '</span>';
   }
 
   // 4. 미해당 / N/A (중립 회색)
@@ -908,10 +909,10 @@ function formatTableCellHtml(val) {
   }
 
   if (str.indexOf("?") >= 0) {
-    return '<span class="cell-val cell-val-warn" title="OCR 판독 불명확"><i class="bi bi-question-diamond"></i> ' + escapeHtml(str) + '</span>';
+    return '<span class="cell-val cell-val-warn' + lowConfClass + '" title="OCR 판독 불명확"><i class="bi bi-question-diamond"></i> ' + escapeHtml(str) + '</span>';
   }
 
-  return '<span class="cell-val cell-val-text">' + escapeHtml(str) + '</span>';
+  return '<span class="cell-val cell-val-text' + lowConfClass + '">' + escapeHtml(str) + '</span>';
 }
 
 function formatMultiSentenceHtml(text) {
@@ -1758,13 +1759,15 @@ function initExtractConfidenceTooltip() {
 
     activeTarget = el;
     var subText = el.getAttribute("data-tooltip-sub") || "";
-    var gradeClass = confVal >= 95 ? "conf-high" : (confVal >= 80 ? "conf-med" : "conf-low");
-    var gradeDot = confVal >= 95 ? "🟢" : (confVal >= 80 ? "🟡" : "🔴");
+    var gradeClass = confVal >= 95 ? "conf-high" : (confVal >= 90 ? "conf-med" : "conf-low");
+    var gradeDot = confVal >= 95 ? "🟢" : (confVal >= 90 ? "🟡" : "🟠");
+    var lowWarnHtml = confVal < 90 ? '<span class="extract-conf-warn-tag">신뢰도 주의 (&lt;90%)</span>' : "";
 
     var inner = '<div class="extract-conf-main">' +
       '<span class="extract-conf-dot">' + gradeDot + '</span>' +
       '<span class="extract-conf-label">Extract 신뢰도</span>' +
       '<span class="extract-conf-badge ' + gradeClass + '">' + confVal + '%</span>' +
+      lowWarnHtml +
       '</div>';
     if (subText) {
       inner += '<div class="extract-conf-sub">' + escapeHtml(subText) + '</div>';
@@ -2290,9 +2293,10 @@ function renderDocumentKeys(documentKeys, structured, rawSource) {
       ? "클릭하여 원본 서류의 HS Code 위치로 이동 및 하이라이트"
       : "클릭하여 원본 서류의 해당 번호 위치로 이동 및 하이라이트";
     var confPct = getExtractConfidencePercent(isHs ? "hs_code" : k, null, cVal, isHs ? "hs_code" : k);
+    var isLowConf = (confPct != null && confPct < 90);
     var fullTip = (confPct != null ? "Extract 신뢰도: " + confPct + "% · " : "") + subTip;
     var confAttr = confPct != null ? (' data-confidence="' + confPct + '" data-tooltip-sub="' + escapeHtml(subTip) + '"') : "";
-    html += '<div class="kv-item clickable-key" data-key="' + escapeHtml(isHs ? "hs_code" : k) + '"' + confAttr + ' title="' + escapeHtml(fullTip) + '">';
+    html += '<div class="kv-item clickable-key' + (isLowConf ? " low-conf-item" : "") + '" data-key="' + escapeHtml(isHs ? "hs_code" : k) + '"' + confAttr + ' title="' + escapeHtml(fullTip) + '">';
     html += '<span class="kv-key">' + escapeHtml(dKey) + ' :</span>';
     html += '<span class="kv-value">' + escapeHtml(cVal || "-") + '</span>';
     html += '</div>';
@@ -2416,11 +2420,12 @@ function renderDateTimeline(dateChecks) {
     }
 
     var dateConf = getExtractConfidencePercent(item.key, null, value, item.key);
+    var isDateLowConf = (dateConf != null && dateConf < 90);
     var dateSub = item.label + ": " + value;
     var dateTitle = (dateConf != null ? "Extract 신뢰도: " + dateConf + "% · " : "") + dateSub;
     var dateConfAttr = dateConf != null ? (' data-confidence="' + dateConf + '" data-tooltip-sub="' + escapeHtml(dateSub) + '"') : "";
 
-    html += '<div class="doc-box"' + dateConfAttr + ' title="' + escapeHtml(dateTitle) + '">';
+    html += '<div class="doc-box' + (isDateLowConf ? " low-conf-item" : "") + '"' + dateConfAttr + ' title="' + escapeHtml(dateTitle) + '">';
     html += '<div class="doc-box-label">' + escapeHtml(item.label) + '</div>';
     html += '<div class="doc-box-val">' + escapeHtml(value) + '</div>';
     html += '</div>';
@@ -2482,6 +2487,8 @@ function buildComparisonCellInfo(itemKey, docKey, docTitle, rawVal) {
   // 3. Highlightable evidence with valid BBox
   var isCorrupted = String(effectiveVal).indexOf("?") >= 0;
   var confPct = getExtractConfidencePercent(itemKey, docKey, effectiveVal);
+  var isLowConf = (confPct != null && confPct < 90);
+  var lowConfCellClass = isLowConf ? " cell-low-conf" : "";
 
   if (hasEvidenceData) {
     if (evidenceDoc && canHighlight(evidenceDoc, docKey, itemKey)) {
@@ -2490,38 +2497,39 @@ function buildComparisonCellInfo(itemKey, docKey, docTitle, rawVal) {
       var subTip = isCorrupted
         ? "클릭 시 " + docTitle + " 위치 확인 (p." + pNum + ") [판독 주의]"
         : "클릭 시 " + docTitle + " 위치 확인 (p." + pNum + ")";
+      if (isLowConf) subTip += " [신뢰도 90% 미만]";
       var tip = (confPct != null ? "Extract 신뢰도: " + confPct + "% · " : "") + subTip;
       return {
         canClick: true,
-        cellClass: "clickable-cell has-evidence" + (isCorrupted ? " cell-ocr-warn" : ""),
+        cellClass: "clickable-cell has-evidence" + (isCorrupted ? " cell-ocr-warn" : "") + lowConfCellClass,
         tooltip: tip,
         tooltipSub: subTip,
         confidence: confPct,
-        htmlVal: formatTableCellHtml(effectiveVal)
+        htmlVal: formatTableCellHtml(effectiveVal, confPct)
       };
     } else {
-      var noLocSub = "원문 위치 정보 없음 (값: " + effectiveVal + ")";
+      var noLocSub = "원문 위치 정보 없음 (값: " + effectiveVal + ")" + (isLowConf ? " [신뢰도 90% 미만]" : "");
       var noLocTip = (confPct != null ? "Extract 신뢰도: " + confPct + "% · " : "") + noLocSub;
       return {
         canClick: false,
-        cellClass: "non-clickable-cell no-location" + (isCorrupted ? " cell-ocr-warn" : ""),
+        cellClass: "non-clickable-cell no-location" + (isCorrupted ? " cell-ocr-warn" : "") + lowConfCellClass,
         tooltip: noLocTip,
         tooltipSub: noLocSub,
         confidence: confPct,
-        htmlVal: formatTableCellHtml(effectiveVal)
+        htmlVal: formatTableCellHtml(effectiveVal, confPct)
       };
     }
   }
 
-  var defSub = "클릭 시 " + docTitle + " 위치 확인";
+  var defSub = "클릭 시 " + docTitle + " 위치 확인" + (isLowConf ? " [신뢰도 90% 미만]" : "");
   var defTip = (confPct != null ? "Extract 신뢰도: " + confPct + "% · " : "") + defSub;
   return {
     canClick: true,
-    cellClass: "clickable-cell",
+    cellClass: "clickable-cell" + lowConfCellClass,
     tooltip: defTip,
     tooltipSub: defSub,
     confidence: confPct,
-    htmlVal: formatTableCellHtml(effectiveVal)
+    htmlVal: formatTableCellHtml(effectiveVal, confPct)
   };
 }
 
@@ -3131,17 +3139,18 @@ function selectChecklistTab(docKey) {
     var itemClass = "checklist-item" + stateClass + (pageNum > 0 ? " clickable-checklist-item" : "");
     var rowSubTip = pageNum > 0 ? "클릭 시 원본 PDF (p." + pageNum + ") 위치로 이동" : titleText;
     var chkConf = getExtractConfidencePercent(item.check_item, docKey, obsVal || detailText, item.check_item);
+    var isChkLowConf = (chkConf != null && chkConf < 90);
     var rowTooltip = (chkConf != null ? "Extract 신뢰도: " + chkConf + "% · " : "") + rowSubTip;
     var chkConfAttr = chkConf != null ? (' data-confidence="' + chkConf + '" data-tooltip-sub="' + escapeHtml(rowSubTip) + '"') : "";
 
-    html += '<div class="' + itemClass + '" data-doc="' + escapeHtml(docKey) + '" data-idx="' + i + '"' + chkConfAttr + ' title="' + escapeHtml(rowTooltip) + '">';
+    html += '<div class="' + itemClass + (isChkLowConf ? " low-conf-item" : "") + '" data-doc="' + escapeHtml(docKey) + '" data-idx="' + i + '"' + chkConfAttr + ' title="' + escapeHtml(rowTooltip) + '">';
     html += '<div class="checklist-item-left">';
     html += '<span class="checklist-item-title">' + escapeHtml(titleText) + '</span>';
     if (detailText) {
       html += '<span class="' + chipClass + '" title="판정 세부">' + chipIcon + escapeHtml(detailText) + '</span>';
     }
     if (obsVal) {
-      html += '<div class="checklist-observed-box"' + chkConfAttr + '>';
+      html += '<div class="checklist-observed-box' + (isChkLowConf ? " low-conf-item" : "") + '"' + chkConfAttr + '>';
       html += '<span class="checklist-observed-label"><i class="bi bi-tag-fill"></i> 추출값:</span>';
       html += '<span class="checklist-observed-val">' + escapeHtml(obsVal) + '</span>';
       html += '</div>';
@@ -4569,7 +4578,7 @@ async function saveInspectionToSupabase(file, storagePath, pdfUrl, parsed, final
         reliability_grade: ocrRel.grade,
         ocr_status: ocrRel.statusText,
         model: finalJob.model || (CONFIG && CONFIG.agentId) || "agt_hYy33EbPU93zggAb6W9z3G",
-        config_id: configId || (CONFIG && CONFIG.configId) || "19",
+        config_id: configId || (CONFIG && CONFIG.configId) || "20",
         total_tokens: tokens,
         warning_count: warningCount
       },

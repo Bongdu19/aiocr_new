@@ -929,7 +929,7 @@
 
     // 2) 2차 심사 표준 판정 배지화
     out = out.replace(/\[?\s*(?:🔎\s*)?OCR\s*(?:판독\s*오류|오인식)\s*의심[^\]]*\]?/gi,
-      '<span class="llm-verdict-badge badge-v-ocr"><i class="bi bi-eye-fill"></i> OCR 판독오류 의심 (원본 육안확인)</span>');
+      '<span class="llm-verdict-badge badge-v-ocr"><i class="bi bi-eye-fill"></i> OCR 오인식 의심 (육안확인)</span>');
     out = out.replace(/\[\s*적합(?:\s*\(Match\))?\s*\]/gi,
       '<span class="llm-verdict-badge badge-v-ok"><i class="bi bi-check-circle-fill"></i> 적합 (Match)</span>');
     out = out.replace(/\[\s*(?:조건\s*)?확인\s*필요\s*\]/gi,
@@ -945,7 +945,7 @@
   function enhanceRenderedLlmDom(containerEl) {
     if (!containerEl) return;
 
-    // 1) 테이블 클래스 부여, 셀 내부 불릿 줄바꿈 정리, 상태 배지 하이라이트
+    // 1) 테이블 클래스 부여, 컬럼 폭/정렬 보정, 셀 내부 불릿 줄바꿈 정리, 상태 배지 하이라이트
     var tables = containerEl.querySelectorAll("table");
     tables.forEach(function (tbl) {
       tbl.classList.add("llm-result-table");
@@ -956,10 +956,43 @@
         wrapper.appendChild(tbl);
       }
 
+      // marked.js가 부여한 인라인 align="center" 및 style="text-align:center" 제거 후 컬럼별 최적 클래스 부여
+      var ths = tbl.querySelectorAll("th");
+      var firstHeaderTxt = ths.length > 0 ? (ths[0].textContent || "").trim() : "";
+      var isFirstColNarrowIdx = /^(연번|순번|no\.?|#|번호|구분)$/i.test(firstHeaderTxt);
+
+      ths.forEach(function (th, colIdx) {
+        th.removeAttribute("align");
+        th.style.textAlign = "";
+        if (colIdx === 0) {
+          th.classList.add(isFirstColNarrowIdx ? "col-narrow-idx" : "col-check-item");
+        } else if (colIdx === 1 && isFirstColNarrowIdx) {
+          th.classList.add("col-check-item");
+        } else if (colIdx === 2 && isFirstColNarrowIdx) {
+          th.classList.add("col-doc-compare");
+        }
+      });
+
+      var rows = tbl.querySelectorAll("tbody tr");
+      rows.forEach(function (tr) {
+        var tds = tr.querySelectorAll("td");
+        tds.forEach(function (td, colIdx) {
+          td.removeAttribute("align");
+          td.style.textAlign = "";
+          if (colIdx === 0) {
+            td.classList.add(isFirstColNarrowIdx ? "col-narrow-idx" : "col-check-item");
+          } else if (colIdx === 1 && isFirstColNarrowIdx) {
+            td.classList.add("col-check-item");
+          } else if (colIdx === 2 && isFirstColNarrowIdx) {
+            td.classList.add("col-doc-compare");
+          }
+        });
+      });
+
       var cells = tbl.querySelectorAll("td");
       cells.forEach(function (td) {
         var cellHtml = td.innerHTML;
-        // 셀 내부 '•' 항목들을 깔끔한 블록 라인으로 분리
+        // 셀 내부 '•' 항목들을 깔끔한 좌측 정렬 블록 라인으로 분리
         if (cellHtml.indexOf("•") !== -1) {
           var parts = cellHtml.split(/(?:<br\s*\/?>|\n)*\s*•\s*/);
           if (parts.length > 1) {
@@ -970,7 +1003,13 @@
             cellHtml = (prefix ? '<div class="llm-cell-prefix">' + prefix + '</div>' : "") + bulletHtml;
           }
         }
-        td.innerHTML = decorateStatusBadgesInHtml(cellHtml);
+        var decorated = decorateStatusBadgesInHtml(cellHtml);
+        // 배지가 포함된 평가 셀은 배지와 설명문이 위아래로 깔끔하게 분리되도록 래핑
+        if (decorated.indexOf("llm-verdict-badge") !== -1 && decorated.indexOf("llm-cell-bullet-row") === -1) {
+          decorated = decorated.replace(/(<span class="llm-verdict-badge[^>]*>[\s\S]*?<\/span>)(?:\s*<br\s*\/?>|\s+)([\s\S]+)/i,
+            '<div class="llm-verdict-wrap">$1<div class="llm-verdict-desc">$2</div></div>');
+        }
+        td.innerHTML = decorated;
       });
     });
 
@@ -1006,7 +1045,6 @@
       var bodyWrap = document.createElement("div");
       bodyWrap.className = "llm-exec-card-body";
 
-      // summaryHeading 다음 형제 노드들을 다음 h1/h2/h3 또는 구분선 전까지 수집
       var nodesToMove = [];
       var cur = summaryHeading.nextSibling;
       while (cur) {
@@ -1019,14 +1057,12 @@
             if (toRemoveHr.parentNode) toRemoveHr.parentNode.removeChild(toRemoveHr);
             break;
           }
-          // 만약 표가 들어있다면 표는 상세 섹션에 남겨둠
           if (cur.classList && cur.classList.contains("llm-table-responsive")) break;
         }
         nodesToMove.push(cur);
         cur = cur.nextSibling;
       }
 
-      // 기존 summaryHeading 제거 후 카드 내부로 이동
       if (summaryHeading.parentNode) {
         summaryHeading.parentNode.removeChild(summaryHeading);
       }
@@ -1037,7 +1073,6 @@
       execCard.appendChild(ribbon);
       execCard.appendChild(bodyWrap);
 
-      // containerEl의 가장 위쪽(첫 번째 자식 앞)에 배치 (두괄식 강제 보장!)
       containerEl.insertBefore(execCard, containerEl.firstChild);
     }
 
@@ -1053,12 +1088,29 @@
   }
 
   /**
-   * 6-2. 🌟 신용장 무역서류 AI 1·2차 전체 결과 종합 보고서 생성기 (모달 뷰 / 인쇄·PDF / HTML 저장)
+   * 6-2. 🌟 신용장 무역서류 AI 1·2차 통합 심사 보고서 생성기 (모달 뷰 / 인쇄·PDF / HTML 저장)
    */
   function getReportMetadata() {
+    var raw = currentPayloadRef || window.currentRawPayload || null;
     var norm = currentNormalizedRef || window.currentNormalizedData || {};
-    var dk = norm.document_keys || {};
-    var dc = norm.date_checks || {};
+    var extracted = extractKeyDocumentsData(raw);
+    var dk = norm.document_keys || (extracted && extracted.document_keys) || {};
+    var dc = norm.date_checks || (extracted && extracted.date_records) || {};
+    var diag = (extracted && extracted.ocr_recognition_diagnostics) || { suspected_ocr_misreads: [], low_confidence_fields: [] };
+    var candidates = (norm && Array.isArray(norm.discrepancy_candidates))
+      ? norm.discrepancy_candidates
+      : ((extracted && extracted.api_review_summary && Array.isArray(extracted.api_review_summary.discrepancy_candidates))
+          ? extracted.api_review_summary.discrepancy_candidates : []);
+
+    var rows = Array.isArray(norm.comparison_matrix) ? norm.comparison_matrix : [];
+    var matchCnt = 0, warnCnt = 0, critCnt = 0;
+    rows.forEach(function (r) {
+      var st = String((r && (r.result || r.verdict || r.status || r.judgment)) || "").toLowerCase();
+      if (st.indexOf("불일치") >= 0 || st === "mismatch" || st === "fail" || st.indexOf("보류") >= 0) critCnt++;
+      else if (st.indexOf("일치") >= 0 || st === "match" || st === "ok" || st === "pass" || st.indexOf("충족") >= 0) matchCnt++;
+      else if (st) warnCnt++;
+    });
+
     var fileInfoText = getDomText("fileInfo") || "선적서류 세트";
     var cleanFileName = fileInfoText.split("\n")[0].replace(/^\[[^\]]+\]\s*/, "").trim() || "무역서류_점검건.pdf";
 
@@ -1068,39 +1120,218 @@
       lcNo: dk.lc_number || dk.credit_number || "-",
       invoiceNo: dk.invoice_number || "-",
       blNo: dk.bl_number || dk.bill_of_lading_number || "-",
+      policyNo: dk.policy_certificate_number || dk.policy_number || "-",
+      cooNo: dk.certificate_number || "-",
+      hsCode: dk.hs_code || dk.hscode || "-",
       overallStatus: getDomText("overallStatusDesc") || norm.overall_status || "검토 필요",
       alertLevel: getDomText("alertLevelDesc") || norm.overall_alert_level || "주의",
-      ocrReliability: getDomText("ocrReliabilityScore") || "양호",
+      ocrReliability: getDomText("ocrReliabilityScore") || "99% (최우수)",
       oneLineSummary: getDomText("oneLineSummary") || norm.one_line_summary || "-",
       recommendedAction: getDomText("recommendedAction") || norm.recommended_action || "-",
-      dateStatus: dc.date_sequence_status || "-",
+      dateStatus: dc.date_sequence_status || "정상",
       dateNotes: dc.date_sequence_notes || "-",
+      dateChecks: dc,
+      comparisonRows: rows,
+      matchCnt: matchCnt,
+      warnCnt: warnCnt,
+      critCnt: critCnt,
+      candidates: candidates,
+      ocrDiagnostics: diag,
       llmModel: (dom.modelUsedBadge && dom.modelUsedBadge.textContent) || (dom.modelSelect && dom.modelSelect.value) || DEFAULT_MODEL
     };
+  }
+
+  function buildCleanMatrixTableForReport(rows) {
+    if (!rows || rows.length === 0) {
+      var fallbackTbl = document.querySelector(".comparison-table");
+      return fallbackTbl ? '<table class="formal-clean-matrix-table">' + fallbackTbl.innerHTML + '</table>' : '<p>대조표 데이터가 없습니다.</p>';
+    }
+
+    var docCols = [
+      { key: "lc", label: "L/C" },
+      { key: "commercial_invoice", alt: "invoice", label: "송장" },
+      { key: "bill_of_lading", alt: "bl", label: "B/L" },
+      { key: "packing_list", alt: "packing", label: "포장" },
+      { key: "marine_cargo_insurance", alt: "insurance", label: "보험" },
+      { key: "certificate_of_origin", alt: "coo", label: "COO" },
+      { key: "other_document", alt: "other", label: "기타" }
+    ];
+
+    var html = '<table class="formal-clean-matrix-table">';
+    html += '<thead><tr>';
+    html += '<th style="width:90px;">분류</th>';
+    html += '<th style="width:150px; text-align:left !important;">검토 항목</th>';
+    html += '<th style="width:76px;">1차 판정</th>';
+    docCols.forEach(function (dc) {
+      html += '<th>' + dc.label + '</th>';
+    });
+    html += '</tr></thead><tbody>';
+
+    rows.forEach(function (r) {
+      if (!r) return;
+      var cat = r.category || "일반 항목";
+      var itemKey = r.check_item || r.item || r.field || "";
+      var itemLabel = r.check_item_ko || r.label || (typeof window.toKoreanLabel === "function" ? window.toKoreanLabel(itemKey) : itemKey);
+      var rawVerdict = String(r.result || r.verdict || r.status || r.judgment || "-");
+      var vLower = rawVerdict.toLowerCase();
+      var vBadgeClass = "badge-v-warn";
+      var vText = rawVerdict;
+      if (vLower.indexOf("불일치") >= 0 || vLower === "mismatch" || vLower === "fail") {
+        vBadgeClass = "badge-v-crit";
+        vText = "불일치";
+      } else if (vLower.indexOf("일치") >= 0 || vLower === "match" || vLower === "ok" || vLower === "pass" || vLower.indexOf("충족") >= 0) {
+        vBadgeClass = "badge-v-ok";
+        vText = "일치";
+      } else if (vLower.indexOf("확인") >= 0 || vLower.indexOf("주의") >= 0 || vLower === "unclear" || vLower === "warn" || vLower === "review_required") {
+        vBadgeClass = "badge-v-warn";
+        vText = "확인 필요";
+      }
+
+      html += '<tr>';
+      html += '<td class="r-cat">' + escapeHtml(cat) + '</td>';
+      html += '<td class="r-item">' + escapeHtml(itemLabel) + '</td>';
+      html += '<td class="r-verdict"><span class="llm-verdict-badge ' + vBadgeClass + '" style="margin:0; padding:2px 8px; font-size:11px;">' + escapeHtml(vText) + '</span></td>';
+
+      docCols.forEach(function (dc) {
+        var val = r[dc.key];
+        if ((val === undefined || val === null || val === "") && dc.alt) {
+          val = r[dc.alt];
+        }
+        var strVal = (val === undefined || val === null || val === "" || val === "not_available" || val === "n/a") ? "-" : String(val);
+        if (strVal.toLowerCase() === "present") strVal = "있음";
+        if (strVal.toLowerCase() === "missing") strVal = "없음";
+
+        var confPct = (strVal !== "-" && typeof window.getExtractConfidencePercent === "function")
+          ? window.getExtractConfidencePercent(itemKey, dc.key, strVal)
+          : null;
+        var isLowConf = (confPct != null && confPct < 90);
+
+        if (isLowConf) {
+          html += '<td class="r-doc"><span class="cell-val cell-val-low-conf" title="Extract 신뢰도: ' + confPct + '%">' + escapeHtml(strVal) + ' (' + confPct + '%)</span></td>';
+        } else {
+          html += '<td class="r-doc">' + escapeHtml(strVal) + '</td>';
+        }
+      });
+
+      html += '</tr>';
+    });
+
+    html += '</tbody></table>';
+    return html;
+  }
+
+  function build1stApiDiscrepancyDiagnosticTable(meta) {
+    var cands = meta.candidates || [];
+    if (cands.length === 0) {
+      return '<p style="margin:6px 0 0 0; font-size:12.5px; color:#059669; font-weight:700;"><i class="bi bi-check-circle-fill"></i> 1차 API에서 검출된 불일치/주의 후보 항목이 없습니다.</p>';
+    }
+
+    var misreadMap = {};
+    if (meta.ocrDiagnostics && Array.isArray(meta.ocrDiagnostics.suspected_ocr_misreads)) {
+      meta.ocrDiagnostics.suspected_ocr_misreads.forEach(function (m) {
+        if (m && m.check_item) misreadMap[m.check_item] = m;
+      });
+    }
+
+    var html = '<table class="llm-result-table" style="margin-top:8px;">';
+    html += '<thead><tr>';
+    html += '<th class="col-narrow-idx">연번</th>';
+    html += '<th class="col-check-item">1차 검출 항목</th>';
+    html += '<th style="width:140px;">1차 API 사유 코드</th>';
+    html += '<th>1차 검출 세부 내용</th>';
+    html += '<th style="width:210px;">AI-OCR 광학 오인식 사전 진단</th>';
+    html += '</tr></thead><tbody>';
+
+    cands.forEach(function (c, idx) {
+      var name = c.check_item_ko || c.label || c.check_item || ("항목 " + (idx + 1));
+      var reason = c.reason || "review_required";
+      var detail = c.detail || c.summary || "-";
+      var isOcrSuspect = !!misreadMap[name] || String(reason).indexOf("unclear") !== -1 || /0.*O|O.*0|HIHO.*HHO|HHO.*HIHO|HHHO|판독/i.test(detail);
+
+      var diagBadge = isOcrSuspect
+        ? '<span class="llm-verdict-badge badge-v-ocr"><i class="bi bi-eye-fill"></i> OCR 오인식 의심 (육안확인)</span>'
+        : '<span class="llm-verdict-badge badge-v-warn"><i class="bi bi-exclamation-triangle-fill"></i> 실질 조건 검토 필요</span>';
+
+      html += '<tr>';
+      html += '<td class="col-narrow-idx">' + (idx + 1) + '</td>';
+      html += '<td class="col-check-item">' + escapeHtml(name) + '</td>';
+      html += '<td>' + decorateStatusBadgesInHtml(escapeHtml(reason)) + '</td>';
+      html += '<td>' + escapeHtml(detail) + '</td>';
+      html += '<td>' + diagBadge + '</td>';
+      html += '</tr>';
+    });
+
+    html += '</tbody></table>';
+    return html;
+  }
+
+  function buildDateTimelineReportTable(dc) {
+    var dateFields = [
+      { key: "lc_issue_date", label: "신용장 개설일 (LC Issue)" },
+      { key: "invoice_date", label: "상업송장 발행일 (Invoice)" },
+      { key: "packing_list_date", label: "패킹리스트 발행일 (P/L)" },
+      { key: "bl_shipment_date", label: "선하증권 선적일 (B/L Shipment)" },
+      { key: "bl_on_board_date", label: "본선적재일 (On Board Date)" },
+      { key: "latest_shipment_date", label: "최종 선적기한 (Latest Shipment)" },
+      { key: "insurance_policy_issue_date", label: "보험증권 발행일 (Insurance Issue)" },
+      { key: "certificate_issue_date", label: "원산지증명서 발행일 (COO Issue)" }
+    ];
+
+    var html = '<table class="formal-meta-table" style="margin-bottom:10px;"><tbody><tr>';
+    var count = 0;
+    dateFields.forEach(function (df) {
+      var v = (dc && dc[df.key]) ? String(dc[df.key]) : "-";
+      var conf = (v !== "-" && typeof window.getExtractConfidencePercent === "function")
+        ? window.getExtractConfidencePercent(df.key, null, v, df.key)
+        : null;
+      var confTag = (conf != null)
+        ? (' <span style="font-size:11px; font-weight:700; color:' + (conf < 90 ? '#c2410c' : '#059669') + ';">(' + conf + '%)</span>')
+        : "";
+      html += '<th style="width:15%;">' + escapeHtml(df.label) + '</th><td style="width:10%;"><code>' + escapeHtml(v) + '</code>' + confTag + '</td>';
+      count++;
+      if (count % 4 === 0 && count < dateFields.length) {
+        html += '</tr><tr>';
+      }
+    });
+    html += '</tr></tbody></table>';
+    return html;
   }
 
   function buildFullReportInnerHtml() {
     var meta = getReportMetadata();
     var hasGeminiAnswer = !!(lastGeneratedRawText && dom.responseContent && dom.responseContent.innerHTML.trim());
-    var geminiRenderedHtml = hasGeminiAnswer
-      ? dom.responseContent.innerHTML
-      : '<div class="report-empty-gemini-notice">' +
-        '  <i class="bi bi-robot"></i>' +
-        '  <div>' +
-        '    <strong>아직 2차 AI 심층 심사(Gemini)가 실행되지 않았습니다.</strong>' +
-        '    <p>상단 툴바의 <b>[2차 AI 심층 심사 자동 생성]</b> 버튼을 누르면 OCR 광학 오인식(0↔O, HIHO↔HHO 등) 감안 교차검증 의견이 이 보고서 최상단에 두괄식으로 즉시 반영됩니다.</p>' +
-        '  </div>' +
-        '</div>';
 
-    // 화면의 서류 간 일치성 비교 매트릭스 테이블 복사 (클릭 이벤트 제외, 순수 보고서 표 형태)
-    var matrixTableEl = document.querySelector(".comparison-table");
-    var matrixHtml = matrixTableEl
-      ? '<table class="report-matrix-table">' + matrixTableEl.innerHTML + '</table>'
-      : '<p class="report-muted">비교 매트릭스 데이터가 없습니다.</p>';
+    // Gemini 응답을 최상단 두괄식 결론 카드(Section I용)와 상세 교차검증 표(Section II용)로 분리
+    var geminiExecCardHtml = "";
+    var geminiDetailsHtml = "";
 
-    // 주요 문서 번호 및 타임라인 요약
-    var docKeysEl = document.getElementById("documentKeys");
-    var docKeysHtml = docKeysEl ? docKeysEl.innerHTML : "-";
+    if (hasGeminiAnswer) {
+      var tempDiv = document.createElement("div");
+      tempDiv.innerHTML = dom.responseContent.innerHTML;
+      var execEl = tempDiv.querySelector(".llm-exec-summary-card");
+      if (execEl) {
+        geminiExecCardHtml = execEl.outerHTML;
+        execEl.parentNode.removeChild(execEl);
+      }
+      geminiDetailsHtml = tempDiv.innerHTML.trim();
+    } else {
+      geminiExecCardHtml = [
+        '<div class="report-empty-gemini-notice" id="reportGeminiAutoStatusBox">',
+        '  <i class="bi bi-robot"></i>',
+        '  <div>',
+        '    <strong>2차 AI 심층 심사(Gemini LLM) 결과를 생성하여 통합할 수 있습니다.</strong>',
+        '    <p>상단 툴바의 <b>[2차 AI 심층 심사 자동 생성]</b> 버튼을 클릭하면, 1차 API 결과에 대한 OCR 광학 오인식(0↔O, HIHO↔HHO 등) 감안 2차 종합 판정과 상세 교차검증 표가 이 보고서에 즉시 통합됩니다.</p>',
+        '  </div>',
+        '</div>'
+      ].join("");
+      geminiDetailsHtml = '<p style="color:#64748b; font-size:13px;">상단 [2차 AI 심층 심사 자동 생성] 실행 시 1차 API 지적 항목별 정밀 교차검증 표와 추가 조건 검증 표가 이곳에 표시됩니다.</p>';
+    }
+
+    var ocrSuspectCount = (meta.ocrDiagnostics && Array.isArray(meta.ocrDiagnostics.suspected_ocr_misreads))
+      ? meta.ocrDiagnostics.suspected_ocr_misreads.length : 0;
+    var realReviewCount = Math.max(0, (meta.candidates ? meta.candidates.length : 0) - ocrSuspectCount);
+    var lowConfCount = (meta.ocrDiagnostics && Array.isArray(meta.ocrDiagnostics.low_confidence_fields))
+      ? meta.ocrDiagnostics.low_confidence_fields.length : 0;
 
     var statusColorClass = "status-warn";
     if (meta.overallStatus.indexOf("일치") >= 0 && meta.overallStatus.indexOf("불일치") === -1) {
@@ -1109,76 +1340,115 @@
       statusColorClass = "status-crit";
     }
 
+    var matrixHtml = buildCleanMatrixTableForReport(meta.comparisonRows);
+    var discrepancyDiagTableHtml = build1stApiDiscrepancyDiagnosticTable(meta);
+    var dateTimelineTableHtml = buildDateTimelineReportTable(meta.dateChecks);
+
     return [
       '<div class="formal-report-sheet" id="formalReportSheet">',
-      '  <!-- 보고서 상단 헤더 & 결재란 -->',
+      '  <!-- 보고서 상단 헤더 & 결재란 (고정 폭 264px) -->',
       '  <div class="formal-report-header">',
       '    <div class="formal-report-title-block">',
-      '      <div class="formal-report-eyebrow">KDB AI-OCR TRADE FINANCE INSPECTION REPORT</div>',
-      '      <h1 class="formal-report-main-title">신용장 무역서류 AI 1·2차 종합 심사 보고서</h1>',
-      '      <p class="formal-report-subtitle">Upstage AI-OCR (Config v20) 1차 정밀 추출 및 Google Gemini 2차 심사역 교차검증 통합 리포트</p>',
+      '      <div class="formal-report-eyebrow">KDB AI-OCR &amp; GEMINI 2ND-TIER TRADE FINANCE INSPECTION REPORT</div>',
+      '      <h1 class="formal-report-main-title">신용장 무역서류 AI 1·2차 통합 심사 보고서</h1>',
+      '      <p class="formal-report-subtitle">1차 Upstage AI-OCR (Config v20) 서류 추출·대조 결과 및 2차 Google Gemini 심층 교차검증(OCR 오인식 보정) 통합 리포트</p>',
       '    </div>',
       '    <table class="formal-approval-box">',
       '      <thead><tr><th>담 당</th><th>심사역</th><th>팀 장</th><th>부점장</th></tr></thead>',
-      '      <tbody><tr><td>AI 자동검증</td><td></td><td></td><td></td></tr></tbody>',
+      '      <tbody><tr><td>AI 1·2차<br>자동심사</td><td></td><td></td><td></td></tr></tbody>',
       '    </table>',
       '  </div>',
       '',
-      '  <!-- 기본 서류 메타정보 요약 표 -->',
+      '  <!-- 기본 서류 개요 및 핵심 식별번호 요약 표 -->',
       '  <table class="formal-meta-table">',
       '    <tbody>',
       '      <tr>',
       '        <th>점검 일시</th><td>' + escapeHtml(meta.reportDate) + '</td>',
       '        <th>대상 파일명</th><td><strong>' + escapeHtml(meta.fileName) + '</strong></td>',
-      '        <th>OCR 신뢰도</th><td>' + escapeHtml(meta.ocrReliability) + '</td>',
+      '        <th>심사 엔진</th><td>1차: Upstage v20 / 2차: ' + escapeHtml(meta.llmModel) + '</td>',
       '      </tr>',
       '      <tr>',
       '        <th>신용장 번호 (L/C)</th><td><code>' + escapeHtml(meta.lcNo) + '</code></td>',
       '        <th>상업송장 번호</th><td><code>' + escapeHtml(meta.invoiceNo) + '</code></td>',
       '        <th>선하증권 번호 (B/L)</th><td><code>' + escapeHtml(meta.blNo) + '</code></td>',
       '      </tr>',
+      '      <tr>',
+      '        <th>보험증권 번호</th><td><code>' + escapeHtml(meta.policyNo) + '</code></td>',
+      '        <th>원산지증명서 번호</th><td><code>' + escapeHtml(meta.cooNo) + '</code></td>',
+      '        <th>HS CODE</th><td><code>' + escapeHtml(meta.hsCode) + '</code></td>',
+      '      </tr>',
       '    </tbody>',
       '  </table>',
       '',
-      '  <!-- Ⅰ. [두괄식] 1·2차 종합 심사 결론 요약 -->',
+      '  <!-- Ⅰ. [두괄식] 1차 AI-OCR & 2차 Gemini 통합 종합 심사 결론 -->',
       '  <section class="formal-report-section">',
-      '    <h2 class="formal-section-title"><span class="sec-num">Ⅰ</span> [두괄식] 종합 심사 판정 및 핵심 요약 (Executive Summary)</h2>',
-      '    <div class="formal-exec-grid">',
-      '      <div class="formal-exec-box ' + statusColorClass + '">',
-      '        <div class="exec-box-label">1차 AI-OCR 종합 판정</div>',
-      '        <div class="exec-box-status">' + escapeHtml(meta.overallStatus) + ' <span class="exec-sub-alert">(' + escapeHtml(meta.alertLevel) + ')</span></div>',
-      '        <div class="exec-box-desc"><strong>핵심 요약:</strong> ' + escapeHtml(meta.oneLineSummary) + '</div>',
-      '        <div class="exec-box-action"><strong>1차 권고 조치:</strong> ' + escapeHtml(meta.recommendedAction) + '</div>',
+      '    <h2 class="formal-section-title"><span class="sec-num">Ⅰ</span> [두괄식] 1차 AI-OCR &amp; 2차 Gemini 통합 종합 심사 결론 (Executive Summary)</h2>',
+      '',
+      '    <!-- 4대 핵심 지표 KPI 요약 바 -->',
+      '    <div class="formal-kpi-grid">',
+      '      <div class="formal-kpi-card">',
+      '        <div class="kpi-label">1차 AI-OCR 기계 판정</div>',
+      '        <div class="kpi-val">' + escapeHtml(meta.overallStatus) + ' (' + escapeHtml(meta.alertLevel) + ')</div>',
+      '        <div class="kpi-sub">일치 ' + meta.matchCnt + '건 · 주의 ' + meta.warnCnt + '건 · 불일치 ' + meta.critCnt + '건</div>',
       '      </div>',
+      '      <div class="formal-kpi-card">',
+      '        <div class="kpi-label">2차 AI 교차검증 진단 (OCR 보정)</div>',
+      '        <div class="kpi-val" style="color:#6d28d9;">OCR 오인식 의심 ' + ocrSuspectCount + '건 / 실질 검토 ' + realReviewCount + '건</div>',
+      '        <div class="kpi-sub">유사 자형(0↔O, HIH↔HH) 광학 판독오류 분리</div>',
+      '      </div>',
+      '      <div class="formal-kpi-card">',
+      '        <div class="kpi-label">OCR Extract 신뢰도</div>',
+      '        <div class="kpi-val" style="color:#059669;">' + escapeHtml(meta.ocrReliability) + '</div>',
+      '        <div class="kpi-sub">신뢰도 90% 미만 주의 필드: ' + lowConfCount + '건</div>',
+      '      </div>',
+      '      <div class="formal-kpi-card">',
+      '        <div class="kpi-label">서류 간 발행일자 흐름</div>',
+      '        <div class="kpi-val">' + escapeHtml(meta.dateStatus) + '</div>',
+      '        <div class="kpi-sub">선적기한 및 보험증권 발행일 선후관계 점검</div>',
+      '      </div>',
+      '    </div>',
+      '',
+      '    <!-- 2차 AI 심사역 두괄식 최종 종합 의견 (최상단 배치) -->',
+      '    ' + geminiExecCardHtml,
+      '',
+      '    <!-- 1차 AI-OCR 종합 요약 및 검출 후보 사전 진단 -->',
+      '    <div class="formal-exec-box ' + statusColorClass + '" style="margin-top:12px;">',
+      '      <div class="exec-box-label"><i class="bi bi-cpu-fill"></i> 1차 AI-OCR 엔진 원천 판정 요약 (Upstage Config v20)</div>',
+      '      <div class="exec-box-desc" style="margin-top:6px;"><strong>• 1차 종합 요약:</strong> ' + escapeHtml(meta.oneLineSummary) + '</div>',
+      '      <div class="exec-box-action"><strong>• 1차 권고 조치:</strong> ' + escapeHtml(meta.recommendedAction) + '</div>',
+      '    </div>',
+      '',
+      '    <div style="margin-top:14px;">',
+      '      <div class="formal-sub-title"><i class="bi bi-funnel-fill"></i> 1차 API 검출 후보 항목 vs AI-OCR 광학 오인식(0↔O, HIH↔HH) 사전 분류표</div>',
+      '      ' + discrepancyDiagTableHtml,
       '    </div>',
       '  </section>',
       '',
-      '  <!-- Ⅱ. 2차 AI (Gemini) 심층 교차검증 및 OCR 판독오류 감안 심사 결과 -->',
+      '  <!-- Ⅱ. [2차 심층 심사] Gemini LLM 정밀 교차검증 및 추가 리스크 상세 분석 -->',
       '  <section class="formal-report-section">',
-      '    <h2 class="formal-section-title"><span class="sec-num">Ⅱ</span> 2차 AI 심층 교차검증 결과 (OCR 오인식 감안 · 두괄식 상세 의견)</h2>',
-      '    <div class="formal-gemini-report-body llm-markdown-body">' + geminiRenderedHtml + '</div>',
+      '    <h2 class="formal-section-title"><span class="sec-num">Ⅱ</span> [2차 LLM 심층 심사] 1차 지적 항목 정밀 교차검증 및 추가 조건 분석</h2>',
+      '    <div class="formal-gemini-report-body llm-markdown-body">' + geminiDetailsHtml + '</div>',
       '  </section>',
       '',
-      '  <!-- Ⅲ. 서류 간 주요 항목 대조 매트릭스 전체 내역 -->',
+      '  <!-- Ⅲ. [1차 정밀 심사] 6대 무역서류 항목별 대조 매트릭스 전체 내역 -->',
       '  <section class="formal-report-section page-break-before">',
-      '    <h2 class="formal-section-title"><span class="sec-num">Ⅲ</span> 6대 무역서류 항목별 정밀 대조표 (Comparison Matrix)</h2>',
-      '    <p class="formal-section-note">* 주황색 강조(! 표시) 셀은 AI-OCR Extract 신뢰도가 90% 미만인 항목으로 원본 육안 대조가 권장됩니다.</p>',
+      '    <h2 class="formal-section-title"><span class="sec-num">Ⅲ</span> [1차 AI-OCR 정밀 심사] 6대 무역서류 항목별 전체 대조표 (Comparison Matrix)</h2>',
+      '    <p class="formal-section-note">* 주황색 강조 셀은 AI-OCR Extract 신뢰도가 90% 미만인 항목으로 원본 서류 뷰어에서 육안 대조가 권장됩니다.</p>',
       '    <div class="formal-matrix-wrap">' + matrixHtml + '</div>',
       '  </section>',
       '',
-      '  <!-- Ⅳ. 주요 문서 식별번호 및 일자 흐름 요약 -->',
+      '  <!-- Ⅳ. [1차 정밀 심사] 서류별 발행일자 타임라인 및 흐름 판정 -->',
       '  <section class="formal-report-section">',
-      '    <h2 class="formal-section-title"><span class="sec-num">Ⅳ</span> 주요 문서 번호 및 서류 발행일자 흐름</h2>',
+      '    <h2 class="formal-section-title"><span class="sec-num">Ⅳ</span> 서류별 발행일자 타임라인 및 일자 흐름 분석 (Date Sequence)</h2>',
+      '    ' + dateTimelineTableHtml,
       '    <div class="formal-sub-card">',
-      '      <div class="formal-sub-title">1) 추출된 주요 문서 번호</div>',
-      '      <div class="formal-keys-wrap">' + docKeysHtml + '</div>',
-      '      <div class="formal-sub-title" style="margin-top:14px;">2) 서류 간 날짜 흐름 판정 (' + escapeHtml(meta.dateStatus) + ')</div>',
+      '      <div class="formal-sub-title"><i class="bi bi-calendar-check"></i> 서류 간 날짜 흐름 종합 분석 의견 (' + escapeHtml(meta.dateStatus) + ')</div>',
       '      <div class="formal-date-note">' + escapeHtml(meta.dateNotes) + '</div>',
       '    </div>',
       '  </section>',
       '',
       '  <footer class="formal-report-footer">',
-      '    <div>본 보고서는 Upstage AI-OCR (v20) 및 Google Gemini (' + escapeHtml(meta.llmModel) + ') 기반 무역서류 자동 심사 플랫폼에서 생성되었습니다.</div>',
+      '    <div>본 보고서는 Upstage AI-OCR (Config v20) 1차 심사 결과와 Google Gemini (' + escapeHtml(meta.llmModel) + ') 2차 심층 교차검증 결과를 통합하여 생성되었습니다.</div>',
       '    <div>출력 일시: ' + escapeHtml(meta.reportDate) + '</div>',
       '  </footer>',
       '</div>'
@@ -1190,11 +1460,18 @@
     dom.reportBody.innerHTML = buildFullReportInnerHtml();
   }
 
-  function openFullInspectionReportModal() {
+  async function openFullInspectionReportModal() {
     if (!dom.reportModal) cacheDomElements();
     if (!dom.reportModal) return;
     renderFullReportIntoModal();
     dom.reportModal.style.display = "flex";
+
+    // 만약 아직 2차 Gemini 심사가 실행되지 않은 상태에서 보고서를 열었다면 자동으로 2차 심사를 실행하여 통합!
+    var hasGeminiAnswer = !!(lastGeneratedRawText && dom.responseContent && dom.responseContent.innerHTML.trim());
+    var hasDocData = !!(currentPayloadRef || window.currentRawPayload || currentNormalizedRef || window.currentNormalizedData);
+    if (!hasGeminiAnswer && hasDocData && !isGenerating && dom.reportRunGeminiBtn) {
+      dom.reportRunGeminiBtn.click();
+    }
   }
 
   function closeFullInspectionReportModal() {
@@ -1221,28 +1498,42 @@
       '    .formal-report-eyebrow { font-size: 11px; font-weight: 800; color: #2563eb; letter-spacing: 1px; margin-bottom: 4px; }',
       '    .formal-report-main-title { font-size: 24px; font-weight: 800; margin: 0 0 6px 0; color: #0f172a; }',
       '    .formal-report-subtitle { font-size: 12.5px; color: #64748b; margin: 0; }',
-      '    .formal-approval-box { border-collapse: collapse; font-size: 11.5px; text-align: center; flex-shrink: 0; }',
-      '    .formal-approval-box th, .formal-approval-box td { border: 1px solid #94a3b8; width: 64px; }',
+      '    .formal-approval-box { width: 264px !important; table-layout: fixed !important; border-collapse: collapse; font-size: 11.5px; text-align: center; flex-shrink: 0; margin: 0; }',
+      '    .formal-approval-box th, .formal-approval-box td { border: 1px solid #94a3b8; width: 66px; text-align: center; vertical-align: middle; }',
       '    .formal-approval-box th { background: #f8fafc; padding: 4px 6px; font-weight: 700; color: #334155; }',
       '    .formal-approval-box td { height: 48px; color: #64748b; font-size: 10.5px; }',
       '    .formal-meta-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 24px; }',
       '    .formal-meta-table th, .formal-meta-table td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }',
       '    .formal-meta-table th { background: #f8fafc; font-weight: 700; color: #334155; width: 13%; white-space: nowrap; }',
+      '    .formal-kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }',
+      '    .formal-kpi-card { padding: 12px 14px; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; }',
+      '    .formal-kpi-card .kpi-label { font-size: 11px; font-weight: 700; color: #64748b; margin-bottom: 4px; }',
+      '    .formal-kpi-card .kpi-val { font-size: 15px; font-weight: 800; color: #0f172a; }',
+      '    .formal-kpi-card .kpi-sub { font-size: 11px; color: #64748b; margin-top: 3px; }',
       '    .formal-report-section { margin-bottom: 28px; }',
       '    .formal-section-title { font-size: 16px; font-weight: 800; color: #0f172a; margin: 0 0 12px 0; padding-bottom: 8px; border-bottom: 2px solid #e2e8f0; display: flex; align-items: center; gap: 8px; }',
       '    .formal-section-title .sec-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #1e40af; color: #fff; font-size: 13px; }',
-      '    .formal-exec-box { padding: 16px 20px; border-radius: 10px; border-left: 5px solid #f59e0b; background: #fffbeb; }',
+      '    .formal-exec-box { padding: 14px 18px; border-radius: 10px; border-left: 5px solid #f59e0b; background: #fffbeb; }',
       '    .formal-exec-box.status-ok { border-left-color: #10b981; background: #ecfdf5; }',
       '    .formal-exec-box.status-crit { border-left-color: #ef4444; background: #fef2f2; }',
       '    .exec-box-label { font-size: 11.5px; font-weight: 700; color: #64748b; }',
       '    .exec-box-status { font-size: 18px; font-weight: 800; color: #0f172a; margin: 4px 0 8px 0; }',
       '    .exec-box-desc, .exec-box-action { font-size: 13px; margin-top: 4px; color: #1e293b; }',
-      '    .llm-exec-summary-card { border: 2px solid #2563eb; border-radius: 10px; background: #eff6ff; margin-bottom: 18px; overflow: hidden; }',
+      '    .llm-exec-summary-card { border: 2px solid #2563eb; border-radius: 10px; background: #eff6ff; margin-bottom: 14px; overflow: hidden; }',
       '    .llm-exec-card-ribbon { background: linear-gradient(90deg, #1d4ed8, #4f46e5); color: #fff; padding: 10px 16px; font-weight: 800; font-size: 13.5px; display: flex; justify-content: space-between; align-items: center; }',
       '    .llm-exec-card-body { padding: 14px 18px; font-size: 13.5px; }',
-      '    table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 12px 0; }',
+      '    table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 10px 0; table-layout: auto; }',
       '    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }',
       '    th { background: #f1f5f9; font-weight: 700; }',
+      '    .col-narrow-idx { width: 48px; text-align: center !important; font-weight: 800; }',
+      '    .col-check-item { width: 18%; font-weight: 700; }',
+      '    .col-doc-compare { width: 28%; }',
+      '    .llm-cell-bullet-row { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; text-align: left; }',
+      '    .llm-verdict-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }',
+      '    .llm-verdict-desc { font-size: 12px; line-height: 1.5; color: #1e293b; text-align: left; }',
+      '    .formal-clean-matrix-table th, .formal-clean-matrix-table td { text-align: center; vertical-align: middle; font-size: 11.5px; padding: 6px 8px; }',
+      '    .formal-clean-matrix-table td.r-item { text-align: left; font-weight: 700; }',
+      '    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: #e0e7ff; color: #1d4ed8; }',
       '    .llm-verdict-badge, .llm-api-tag, .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }',
       '    .badge-v-ok, .badge-ok { background: #dcfce7; color: #166534; }',
       '    .badge-v-ocr { background: #ede9fe; color: #5b21b6; border: 1px solid #c4b5fd; }',

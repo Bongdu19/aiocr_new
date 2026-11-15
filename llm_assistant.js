@@ -280,7 +280,7 @@
     if (dom.reportRunGeminiBtn) {
       dom.reportRunGeminiBtn.addEventListener("click", async function () {
         if (isGenerating) return;
-        var defaultReviewQ = "[두괄식 보고서 작성] 1차 API가 검토한 요약정보(종합 판정, 불일치 의심 항목, 권고사항)를 서류 추출 데이터와 비교해 2차 심사를 수행해줘. 반드시 가장 위쪽에 '1. 2차 종합 심사 의견(최종 판정, 핵심 요약, 최우선 조치사항)'을 두괄식으로 먼저 제시해줘. 특히 서류 데이터는 AI-OCR이 스캔본에서 글자를 추출한 결과이므로 숫자 '0'과 영문 'O' 혼동(예: M0241↔MO241, POBUTA0↔POBUTAO)이나 세로획 글자 병합/누락(예: HIHO↔HHO/HHHO) 같은 전형적인 OCR 광학 오인식 가능성을 반드시 감안하여, [OCR 판독오류 의심(원본 육안확인 권장)]과 [실제 서류 하자 주의(날짜 역전·금액 불일치 등)]를 명확히 구분한 표로 정리해줘.";
+        var defaultReviewQ = "[두괄식 종합 보고서 작성] 1차 API가 검토한 요약정보(종합 판정, 불일치 의심 항목, 권고사항)를 서류 추출 데이터와 교차 검증해 2차 심사를 수행해줘. 반드시 최상단에 '1. 종합 심사 의견(최종 판정, 핵심 요약, 최우선 조치사항)'을 두괄식으로 먼저 제시해줘. 특히 서류 데이터는 AI-OCR이 스캔 이미지에서 추출한 결과이므로 유사 자형 혼동(숫자 0↔영문 O/D/Q, 1↔I/l, 5↔S, 8↔B 등)이나 인접 획 병합·누락과 같은 전형적인 스캔 광학 오인식 가능성을 반드시 감안하여, [OCR 판독오류 의심(원본 육안확인 권장)]과 [실제 하자 주의(날짜 역전·금액/조건 불일치 등)]를 명확히 구분한 마크다운 표(셀 내부 줄바꿈 엔터 없이 한 행을 한 줄로 작성하고 줄바꿈은 <br> 사용)로 정리해줘.";
         if (dom.questionInput && !dom.questionInput.value.trim()) {
           dom.questionInput.value = defaultReviewQ;
         }
@@ -575,31 +575,100 @@
   }
 
   /**
-   * 2-1. AI-OCR 광학 오인식(Homoglyph: 0↔O, 1↔I, HIHO↔HHO/HHHO 등) 및 저신뢰도 필드 자동 진단기
+   * 2-1. 범용 AI-OCR 광학 오인식(Homoglyph · 인접 획 병합/누락 · 편집거리 유사도) 및 저신뢰도 필드 자동 진단기
    */
   function normalizeOcrHomoglyphSkeleton(str) {
     if (!str) return "";
     return String(str)
       .toUpperCase()
-      .replace(/[\s,.\-_/()]/g, "")
-      .replace(/0/g, "O")
-      .replace(/[1l|]/g, "I")
+      .replace(/[\s,.\-_/()'":;]/g, "")
+      .replace(/[0QD]/g, "O")
+      .replace(/[1l|!]/g, "I")
       .replace(/5/g, "S")
       .replace(/8/g, "B")
       .replace(/2/g, "Z")
-      .replace(/H+I*H+/g, "HH") // HIHO, HHO, HHHO 등 세로획(H/I) 인접 병합·누락 패턴 정규화
+      .replace(/6/g, "G")
+      .replace(/RN/g, "M")
+      .replace(/VV/g, "W")
+      .replace(/[HI]+/g, "H") // 인접 세로획(H/I/l/1) 병합·누락·중복 패턴 범용 정규화
       .replace(/(.)\1+/g, "$1");
+  }
+
+  function computeAlnumEditDistance(a, b) {
+    var s1 = String(a || "").toUpperCase().replace(/[\s,.\-_/()]/g, "");
+    var s2 = String(b || "").toUpperCase().replace(/[\s,.\-_/()]/g, "");
+    if (s1 === s2) return 0;
+    var m = s1.length, n = s2.length;
+    if (m === 0) return n;
+    if (n === 0) return m;
+    if (Math.abs(m - n) > 4) return Math.abs(m - n);
+    var dp = [];
+    for (var i = 0; i <= m; i++) {
+      dp[i] = [i];
+    }
+    for (var j = 1; j <= n; j++) {
+      dp[0][j] = j;
+    }
+    for (var r = 1; r <= m; r++) {
+      for (var c = 1; c <= n; c++) {
+        var cost = s1.charAt(r - 1) === s2.charAt(c - 1) ? 0 : 1;
+        dp[r][c] = Math.min(
+          dp[r - 1][c] + 1,
+          dp[r][c - 1] + 1,
+          dp[r - 1][c - 1] + cost
+        );
+      }
+    }
+    return dp[m][n];
+  }
+
+  function isUniversalOcrMisreadPair(strA, strB) {
+    if (!strA || !strB) return false;
+    var cleanA = String(strA).trim();
+    var cleanB = String(strB).trim();
+    if (!cleanA || !cleanB || cleanA === cleanB) return false;
+    // 날짜 형식(YYYY-MM-DD) 간 차이는 OCR 오인식이 아니라 실제 날짜 차이로 취급
+    if (/^\d{4}[-./]\d{2}[-./]\d{2}$/.test(cleanA) && /^\d{4}[-./]\d{2}[-./]\d{2}$/.test(cleanB)) {
+      return false;
+    }
+    var skelA = normalizeOcrHomoglyphSkeleton(cleanA);
+    var skelB = normalizeOcrHomoglyphSkeleton(cleanB);
+    if (skelA.length >= 4 && skelA === skelB) return true;
+
+    var alnumA = cleanA.toUpperCase().replace(/[\s,.\-_/()]/g, "");
+    var alnumB = cleanB.toUpperCase().replace(/[\s,.\-_/()]/g, "");
+    var maxLen = Math.max(alnumA.length, alnumB.length);
+    if (maxLen >= 5) {
+      var dist = computeAlnumEditDistance(alnumA, alnumB);
+      // 전체 문자열 길이 대비 1~2글자 이내의 미세 자형 차이(유사도 80% 이상)이고 순수 금액 숫자가 아닌 경우
+      if (dist >= 1 && dist <= 2 && (1 - dist / maxLen) >= 0.80 && !(/^\d+(\.\d+)?$/.test(alnumA) && /^\d+(\.\d+)?$/.test(alnumB))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function detectOcrPatternInText(detailText) {
+    if (!detailText) return false;
+    var txt = String(detailText);
+    if (/판독|오인식|불명확|유사\s*글자|homoglyph/i.test(txt)) return true;
+    // 상세 설명 내 슬래시(/) 또는 vs로 병기된 두 토큰 추출 비교
+    var tokenPairs = txt.match(/([A-Z0-9][A-Z0-9\-_]{3,})\s*(?:\/|↔|vs\.?|와|과)\s*([A-Z0-9][A-Z0-9\-_]{3,})/i);
+    if (tokenPairs && tokenPairs[1] && tokenPairs[2]) {
+      if (isUniversalOcrMisreadPair(tokenPairs[1], tokenPairs[2])) return true;
+    }
+    return false;
   }
 
   function buildOcrDiagnosticsForLlm(root, struct, organized) {
     var diagnostics = {
-      guide_note: "아래 항목들은 실물 서류 오기(Typo)가 아니라 AI-OCR이 스캔 이미지에서 글자를 읽는 과정에서 발생한 전형적인 광학 오인식(숫자 0↔영문 O, 세로획 H/I 병합·누락 등) 또는 저신뢰도(<90%) 추출 항목일 가능성이 높습니다. 2차 심사 시 '실제 불일치 확정'으로 단정하지 말고 '[OCR 판독오류 의심 - 원본 육안 대조 권장]'으로 분류하십시오.",
+      guide_note: "아래 항목들은 실물 서류 오기(Typo)가 아니라 AI-OCR이 스캔 이미지에서 글자를 읽는 과정에서 발생한 전형적인 광학 오인식(유사 자형 혼동 0↔O, 1↔I/l, 5↔S, 8↔B 및 인접 세로획 병합·누락 등) 또는 저신뢰도(<90%) 추출 항목일 가능성이 높습니다. 2차 심사 시 '실제 불일치 확정'으로 성급히 단정하지 말고 '[OCR 판독오류 의심 - 원본 육안 대조 권장]'으로 분류하십시오.",
       suspected_ocr_misreads: [],
       low_confidence_fields: []
     };
 
     try {
-      // 1) discrepancy_candidates 및 check_results 내 OCR 유사글자(Homoglyph) 비교
+      // 1) discrepancy_candidates 및 check_results 내 범용 OCR 유사글자(Homoglyph / 편집거리) 비교
       var candidates = (organized && organized.api_review_summary && Array.isArray(organized.api_review_summary.discrepancy_candidates))
         ? organized.api_review_summary.discrepancy_candidates
         : ((struct && Array.isArray(struct.discrepancy_candidates)) ? struct.discrepancy_candidates : []);
@@ -624,24 +693,24 @@
         var isHomoglyphMatch = false;
         if (valStrings.length >= 2) {
           var rawList = valStrings.map(function (kv) { return kv.split(": ").slice(1).join(": "); });
-          var skel0 = normalizeOcrHomoglyphSkeleton(rawList[0]);
-          if (skel0.length >= 4) {
-            isHomoglyphMatch = rawList.every(function (rv) {
-              return normalizeOcrHomoglyphSkeleton(rv) === skel0;
-            }) && !rawList.every(function (rv) { return rv === rawList[0]; });
+          for (var i = 1; i < rawList.length; i++) {
+            if (isUniversalOcrMisreadPair(rawList[0], rawList[i])) {
+              isHomoglyphMatch = true;
+              break;
+            }
           }
         }
 
         var hasOcrPatternInDetail =
           reason.indexOf("unclear") !== -1 ||
-          /0.*O|O.*0|HIHO.*HHO|HHO.*HIHO|HHHO|판독|오인식/i.test(detail);
+          detectOcrPatternInText(detail);
 
         if (isHomoglyphMatch || hasOcrPatternInDetail) {
           diagnostics.suspected_ocr_misreads.push({
             check_item: itemName,
             api_reason: cand.reason || "reading_unclear",
             observed_values: valStrings.length > 0 ? valStrings : detail,
-            ocr_diagnosis: "전형적인 OCR 광학 판독 오인식(0↔O, HIH↔HH/HHH 등) 의심. 서류 재발급 요구 전 원본 PDF 뷰어 육안 확인 권고 대상."
+            ocr_diagnosis: "전형적인 AI-OCR 스캔 광학 오인식(유사 자형 혼동 또는 인접 획 병합·누락) 의심. 서류 재발급 요구 전 원본 PDF 뷰어 육안 확인 권고 대상."
           });
         }
       });
@@ -691,9 +760,9 @@
     var extractedData = extractKeyDocumentsData(rawPayload);
     var jsonString = extractedData ? JSON.stringify(extractedData, null, 2) : "{\n  \"message\": \"현재 로드된 서류 JSON 데이터가 없습니다. 일반 무역/신용장 지식으로 답변하십시오.\"\n}";
 
-    // 프롬프트 본문 조립
+    // 프롬프트 본문 조립 (특정 샘플 서류에 종속되지 않는 범용 무역서류 2차 심사 지시문)
     var systemPrompt = [
-      "당신은 국제무역, 신용장(UCP 600, ISBP 821) 및 선적서류(L/C, Commercial Invoice, Bill of Lading, Packing List, Insurance Certificate, COO 등) 심사 및 정밀 데이터 분석 전문 시니어 AI 심사역입니다.",
+      "당신은 국제무역, 신용장(UCP 600, ISBP 821) 및 선적서류(L/C, Commercial Invoice, Bill of Lading, Packing List, Insurance Certificate, Certificate of Origin 등) 심사 및 정밀 데이터 분석 전문 시니어 AI 심사역입니다.",
       "",
       "아래는 Upstage AI-OCR 엔진을 통해 사용자의 무역 서류 스캔본으로부터 추출된 파싱 데이터(JSON)입니다.",
       "",
@@ -704,24 +773,30 @@
       "   - 모든 답변은 반드시 **가장 위쪽(첫 번째 섹션)**에 `## 📌 1. 종합 심사 의견 (Executive Summary)`를 배치하는 **두괄식 구조**로 작성하십시오.",
       "   - 최상단 종합 심사 의견에는 반드시 아래 3가지 핵심 항목을 불릿으로 명확히 제시하십시오:",
       "     • **최종 2차 심사 판정**: `[조건부 수리 가능 (원본 육안 확인 후 종결)]`, `[심사 보류 (실질 서류 하자 확인 필요)]`, `[적합 (정상 수리 가능)]` 중 명확히 표기",
-      "     • **핵심 요약 (실제 하자 vs OCR 오인식 구분)**: 1차 API가 지적한 항목들 중 몇 건이 **단순 AI-OCR 광학 글자 오인식 의심(0↔O, HIH↔HH 등)**이고, 몇 건이 **실제 UCP 600 / ISBP 821 상 유의미한 검토 대상(날짜 역전, 금액 차이 등)**인지 2~3문장으로 명쾌하게 요약",
+      "     • **핵심 요약 (실제 서류 하자 vs AI-OCR 오인식 구분)**: 1차 API가 지적한 항목들 중 몇 건이 **단순 AI-OCR 스캔 광학 오인식 의심**이고, 몇 건이 **실제 UCP 600 / ISBP 821 상 유의미한 검토 대상(날짜 선후관계 위반, 금액/수량 불일치, 필수 조건 누락 등)**인지 2~3문장으로 명쾌하게 요약",
       "     • **심사역 최우선 조치 가이드 (Action Plan)**: ① 화면 우측 [원본 서류 뷰어]에서 육안 대조만으로 즉시 종결 가능한 항목과 ② 실제 수익자/개설은행 확인 및 특약 검토가 필요한 항목을 분리하여 안내",
       "",
-      "2. ★ [AI-OCR 광학 글자 오인식(Optical Misrecognition) 가능성 필수 반영]:",
+      "2. ★ [범용 AI-OCR 광학 글자 오인식(Optical Misrecognition) 가능성 필수 반영]:",
       "   - `documents_extracted` 데이터는 실물 종이 서류 자체가 아니라 **AI-OCR이 스캔 이미지에서 광학적으로 글자를 읽어낸 결과물**입니다.",
-      "   - 따라서 스캔 해상도, 폰트, 인장/선 겹침 등으로 인해 **OCR이 글자 추출을 잘못했을 가능성**을 반드시 염두에 두고 2차 심사를 수행하십시오.",
-      "   - **대표적인 OCR 판독 오류 패턴 (절대 실제 서류 오기로 성급히 단정 금지)**:",
-      "     ① 숫자 `0` ↔ 영문 대문자 `O`/`D`/`Q` 혼동 (예: `M0241608NS00510` ↔ `MO241608NS00510`, `POBUTA0260881512` ↔ `POBUTAO260881512`)",
-      "     ② 세로획 문자(`H`, `I`, `l`, `1`)의 병합·누락·중복 판독 (예: `HIHO` ↔ `HHO` 또는 `HHHO`, `YE26A1069HIHO10-7A` ↔ `YE26A1069HHO10-7A`)",
-      "     ③ 유사 자형 혼동 (`5`↔`S`, `8`↔`B`, `2`↔`Z`, `.`↔`,`) 및 JSON 내 `ocr_recognition_diagnostics.suspected_ocr_misreads`에 표시된 항목",
+      "   - 따라서 스캔 해상도, 인쇄 폰트, 직인/테두리 선 겹침 등으로 인해 **OCR이 글자 추출을 잘못했을 가능성**을 반드시 염두에 두고 2차 심사를 수행하십시오.",
+      "   - **대표적인 범용 OCR 광학 판독 오류 패턴 (절대 실제 서류 오기로 성급히 단정 금지)**:",
+      "     ① **숫자 ↔ 영문 유사 자형(Homoglyph) 혼동**: 숫자 `0` ↔ 영문 `O`/`D`/`Q`, 숫자 `1` ↔ 영문 `I`/`l`/`|`, 숫자 `5` ↔ 영문 `S`, 숫자 `8` ↔ 영문 `B`, 숫자 `2` ↔ 영문 `Z`, 숫자 `6` ↔ 영문 `G` 등",
+      "     ② **인접 세로획 문자 병합·누락·중복 판독**: `H`, `I`, `N`, `M`, `U`, `W`, `l`, `1` 등 세로획이 밀집된 영문 철자 구간에서 글자가 합쳐지거나 빠지거나 중복 인식되는 현상 (예: `RN`↔`M`, `VV`↔`W`, 세로획 인접 철자 1~2글자 누락/중복 등)",
+      "     ③ **구두점·기호 미세 판독 차이 및 저신뢰도 추출**: `.`↔`,`, `-`↔`_` 또는 JSON 내 `ocr_recognition_diagnostics.suspected_ocr_misreads` 및 `low_confidence_fields`(<90%)에 포함된 항목",
       "   - **판정 기준**:",
-      "     • 앞뒤 번호 체계나 상호명 맥락이 동일한데 위와 같은 **전형적인 OCR 유사 글자 차이**만 있거나 1차 API가 `reading_unclear`로 분류한 경우, 이를 **'불일치 확정 / 서류 재발급 필수'로 단정하지 마십시오.**",
-      "     • 반드시 **`[OCR 판독오류 의심]`**으로 판정하고, *'실제 서류상 오기라기보다 AI-OCR이 스캔본에서 숫자 0을 영문 O로(또는 HIHO를 HHO/HHHO로) 잘못 판독했을 가능성이 매우 높으므로, 서류 정정을 요구하기 전에 [원본 서류 뷰어]에서 육안으로 확인하여 정상 기재 시 적합 처리'*하도록 실무적인 해법을 제시하십시오.",
-      "     • 반면, **날짜 선후관계 위반**(예: 보험증권 발행일이 선적일보다 늦음 - UCP 600 제28조), **금액/수량 계산 불일치**, **완전히 다른 조건 기재** 등 광학 오인식으로 설명될 수 없는 항목은 **`[실제 하자 주의]`** 또는 **`[조건 확인 필요]`**로 엄격히 구분하여 지적하십시오.",
+      "     • 문서 식별번호나 당사자 상호명의 전체적인 체계·맥락이 일치하는데 위와 같은 **전형적인 광학 유사 글자 차이(1~2글자 자형 혼동/병합)**만 있거나 1차 API가 `reading_unclear`로 분류한 경우, 이를 **'불일치 확정 / 서류 재발급 필수'로 단정하지 마십시오.**",
+      "     • 반드시 **`[OCR 판독오류 의심]`**으로 판정하고, *'실물 서류상 오기라기보다 AI-OCR이 스캔 이미지에서 유사 자형을 잘못 판독했을 가능성이 높으므로, 서류 정정을 요구하기 전에 [원본 서류 뷰어]에서 육안 대조하여 동일 기재 확인 시 적합 처리'*하도록 안내하십시오.",
+      "     • 반면, **날짜 선후관계 위반**(예: 보험증권 발행일이 선적일보다 늦음 - UCP 600 제28조), **금액/수량/부보율 계산 불일치**, **선적기한 도과**, **완전히 다른 조건 기재** 등 광학 오인식으로 설명될 수 없는 항목은 **`[실제 하자 주의]`** 또는 **`[조건 확인 필요]`**로 엄격히 구분하여 지적하십시오.",
       "",
-      "3. ★ [가독성 및 시인성 극대화 출력 규칙]:",
+      "3. ★ [마크다운 표(Table) 깨짐 방지 및 가독성 극대화 필수 규칙]:",
       "   - 섹션 제목은 `## 📌 1. 종합 심사 의견 (Executive Summary)`, `## 🔍 2. 1차 API 지적 항목 정밀 교차검증 표`, `## 🛡️ 3. 주요 무역 조건 추가 검증 및 리스크 분석`과 같이 번호와 아이콘을 붙여 명확히 구분하십시오.",
-      "   - 표(Table) 작성 시 `서류별 추출값 비교` 열에는 각 서류의 값을 한 줄에 뭉뚱그리지 말고 `<br>` 태그를 사용해 `• L/C: \`값\`<br>• 송장: \`값\`` 형태로 줄바꿈하여 한눈에 비교되게 하십시오.",
+      "   - **[절대 규칙 - 표 셀 내부 엔터(줄바꿈) 금지]**: 마크다운 표(Table)를 작성할 때 **절대 셀 내부에서 실제 줄바꿈(Enter / `\\n`)을 입력하지 마십시오!** 표의 한 행(Row)은 반드시 처음 `|`부터 마지막 `|`까지 **줄바꿈 없는 단 한 줄(Single Line)**로 작성해야 합니다.",
+      "   - 셀 내부에서 여러 서류의 값을 줄바꿈하여 보여줄 때는 실제 줄바꿈 대신 **반드시 `<br>` 태그만 사용**하십시오.",
+      "   - 표의 헤더 바로 아래 구분선은 콜론(`:`) 없이 헤더의 열 개수와 정확히 일치하는 `| --- | --- | --- | --- |` 형태로 단독 줄에 작성하십시오.",
+      "   - 표 작성 표준 양식 예시 (반드시 이 1행 1줄 규칙을 준수할 것):",
+      "     | 연번 | 검토 항목 (Check Item) | 서류별 추출값 비교 | 2차 심사 최종 평가 및 OCR 진단 |",
+      "     | --- | --- | --- | --- |",
+      "     | 1 | **항목명** | • L/C: `추출값A`<br>• 송장: `추출값B` | **[OCR 판독오류 의심]**<br>유사 자형 광학 오인식 가능성이 높으므로 원본 뷰어 육안 확인 후 적합 처리 권고. |",
       "   - 표의 `2차 심사 최종 평가` 열 첫머리에는 반드시 다음 4가지 표준 배지 키워드 중 하나를 대괄호와 함께 명시하십시오:",
       "     **`[적합]`**, **`[OCR 판독오류 의심]`**, **`[조건 확인 필요]`**, **`[실제 하자 주의]`**",
       "   - 위치좌표(Coordinates, Bounding Box)는 완전히 무시하십시오.",
@@ -878,26 +953,185 @@
   }
 
   /**
+   * 5-2. 깨진 마크다운 표(셀 내부 줄바꿈 \n 및 불완전 구분선 |:---:|) 자동 복구 전처리기
+   */
+  function splitMarkdownTableCells(rowStr) {
+    var s = String(rowStr || "").trim();
+    if (s.charAt(0) === "|") s = s.slice(1);
+    if (s.charAt(s.length - 1) === "|") s = s.slice(0, -1);
+    return s.split("|").map(function (c) { return c.trim(); });
+  }
+
+  function isMarkdownSeparatorToken(cellStr) {
+    return /^:?-{2,}:?$/.test(String(cellStr || "").trim());
+  }
+
+  function inferMissingCheckItemLabel(compareCellText, rowNumber) {
+    var txt = String(compareCellText || "");
+    if (/L\/C|신용장/i.test(txt) && /번호|추심|No/i.test(txt)) return "**L/C 번호 일치성**";
+    if (/L\/C/i.test(txt)) return "**신용장(L/C) 조건 대조**";
+    if (/B\/L|선하증권/i.test(txt)) return "**B/L 항목 일치성**";
+    if (/송장|Invoice/i.test(txt)) return "**상업송장 항목 일치성**";
+    if (/보험|Insurance/i.test(txt)) return "**보험 조건 일치성**";
+    if (/원산지|C\/O|COO/i.test(txt)) return "**원산지증명서 일치성**";
+    return "**검토 항목 " + rowNumber + "**";
+  }
+
+  function repairBrokenMarkdownTables(markdownText) {
+    if (!markdownText) return "";
+    var lines = String(markdownText).replace(/\r\n/g, "\n").split("\n");
+    var out = [];
+    var inCodeBlock = false;
+    var inTable = false;
+    var expectedCols = 0;
+    var headerCols = [];
+    var dataRowCount = 0;
+
+    for (var i = 0; i < lines.length; i++) {
+      var rawLine = lines[i];
+      var trimmed = rawLine.trim();
+
+      if (/^```/.test(trimmed)) {
+        inCodeBlock = !inCodeBlock;
+        inTable = false;
+        out.push(rawLine);
+        continue;
+      }
+      if (inCodeBlock) {
+        out.push(rawLine);
+        continue;
+      }
+
+      // 테이블 외부에서 새로운 테이블 헤더 감지
+      if (!inTable) {
+        if (trimmed.charAt(0) === "|" && trimmed.charAt(trimmed.length - 1) === "|") {
+          var hCells = splitMarkdownTableCells(trimmed);
+          var isHeaderCandidate = hCells.length >= 2 && !hCells.every(isMarkdownSeparatorToken);
+          var nextTrimmed = (i + 1 < lines.length) ? lines[i + 1].trim() : "";
+
+          if (isHeaderCandidate && /^\|\s*:?-{2,}:?\s*\|/.test(nextTrimmed)) {
+            inTable = true;
+            expectedCols = hCells.length;
+            headerCols = hCells;
+            dataRowCount = 0;
+            out.push("| " + hCells.join(" | ") + " |");
+
+            // 다음 줄(구분선) 검사: 정상 구분선인지, 첫 데이터 행이 구분선 뒤에 붙어버렸는지 확인
+            var sepLine = nextTrimmed;
+            var sepLineEndsWithPipe = /\|\s*$/.test(sepLine);
+            var sepRawParts = sepLine.replace(/^\|/, "").replace(/\|$/, "").split("|").map(function (c) { return c.trim(); });
+            var leadingSepCount = 0;
+            while (leadingSepCount < sepRawParts.length && isMarkdownSeparatorToken(sepRawParts[leadingSepCount])) {
+              leadingSepCount++;
+            }
+
+            // 정상적인 N열 구분선 먼저 출력
+            var cleanSep = [];
+            for (var sc = 0; sc < expectedCols; sc++) cleanSep.push("---");
+            out.push("| " + cleanSep.join(" | ") + " |");
+            i++; // 구분선 줄 소비
+
+            // 만약 구분선 뒤에 셀 데이터(예: | :---: | :--- | • L/C: ...)가 붙어있다면 첫 번째 행으로 복원
+            if (leadingSepCount < sepRawParts.length) {
+              var remainderParts = sepRawParts.slice(leadingSepCount);
+              var rowBuf = "| " + remainderParts.join(" | ") + (sepLineEndsWithPipe ? " |" : "");
+
+              while (i + 1 < lines.length) {
+                var peek = lines[i + 1].trim();
+                var bufEndsPipe = /\|\s*$/.test(rowBuf);
+                var bufCells = splitMarkdownTableCells(rowBuf);
+                if (!peek || /^#{1,6}\s/.test(peek) || /^```/.test(peek)) break;
+                if (peek.charAt(0) === "|" && (bufEndsPipe || bufCells.length >= expectedCols || /^\|\s*\d+\s*\|/.test(peek))) {
+                  break;
+                }
+                rowBuf += "<br>" + peek;
+                i++;
+              }
+
+              var recoveredCells = splitMarkdownTableCells(rowBuf);
+              if (recoveredCells.length < expectedCols) {
+                var isFirstColIdx = /^(연번|순번|no\.?|#|번호)$/i.test((headerCols[0] || "").trim());
+                if (expectedCols === 4 && recoveredCells.length === 2 && isFirstColIdx) {
+                  recoveredCells = [
+                    "1",
+                    inferMissingCheckItemLabel(recoveredCells[0], 1),
+                    recoveredCells[0],
+                    recoveredCells[1]
+                  ];
+                } else {
+                  while (recoveredCells.length < expectedCols) {
+                    recoveredCells.push("-");
+                  }
+                }
+              }
+              dataRowCount++;
+              out.push("| " + recoveredCells.join(" | ") + " |");
+            }
+            continue;
+          }
+        }
+        out.push(rawLine);
+        continue;
+      }
+
+      // 테이블 내부 처리 (inTable === true)
+      if (!trimmed || /^#{1,6}\s/.test(trimmed) || /^---+$/.test(trimmed) || trimmed.charAt(0) !== "|") {
+        inTable = false;
+        out.push(rawLine);
+        continue;
+      }
+
+      // 현재 테이블 데이터 행 조립 (셀 내부 실제 줄바꿈 \n을 <br>로 병합)
+      var curRowBuf = trimmed;
+      while (i + 1 < lines.length) {
+        var nextPeek = lines[i + 1].trim();
+        var curEndsPipe = /\|\s*$/.test(curRowBuf);
+        var curCellList = splitMarkdownTableCells(curRowBuf);
+
+        if (!nextPeek || /^#{1,6}\s/.test(nextPeek) || /^```/.test(nextPeek) || /^---+$/.test(nextPeek)) {
+          break;
+        }
+        // 현재 행이 이미 '|'로 닫혔고 열 개수도 충족했으며 다음 줄이 '|'로 시작하면 다음 행임
+        if (nextPeek.charAt(0) === "|" && ((curEndsPipe && curCellList.length >= expectedCols) || /^\|\s*\d+\s*\|/.test(nextPeek))) {
+          break;
+        }
+        curRowBuf += "<br>" + nextPeek;
+        i++;
+      }
+
+      var finalRowCells = splitMarkdownTableCells(curRowBuf);
+      while (finalRowCells.length < expectedCols) {
+        finalRowCells.push("-");
+      }
+      dataRowCount++;
+      out.push("| " + finalRowCells.join(" | ") + " |");
+    }
+
+    return out.join("\n");
+  }
+
+  /**
    * 6. 마크다운 및 Mermaid 다이어그램 렌더링 (두괄식 재배치 + 고시인성 배지 후처리 반영)
    */
   function renderApiResponse(markdownText, modelName) {
     if (!dom.responseContent) return;
-    lastGeneratedRawText = markdownText || "";
+    var repairedMarkdown = repairBrokenMarkdownTables(markdownText || "");
+    lastGeneratedRawText = repairedMarkdown;
 
     // 마크다운 HTML 파싱
     var renderedHtml = "";
     if (window.marked && typeof window.marked.parse === "function") {
       try {
-        renderedHtml = marked.parse(markdownText, {
+        renderedHtml = marked.parse(repairedMarkdown, {
           gfm: true,
           breaks: true
         });
       } catch (e) {
         console.warn("[LLM] marked 파싱 오류, fallback 적용:", e);
-        renderedHtml = fallbackMarkdownParse(markdownText);
+        renderedHtml = fallbackMarkdownParse(repairedMarkdown);
       }
     } else {
-      renderedHtml = fallbackMarkdownParse(markdownText);
+      renderedHtml = fallbackMarkdownParse(repairedMarkdown);
     }
 
     // 결과 HTML 주입
@@ -1246,7 +1480,7 @@
       var name = c.check_item_ko || c.label || c.check_item || ("항목 " + (idx + 1));
       var reason = c.reason || "review_required";
       var detail = c.detail || c.summary || "-";
-      var isOcrSuspect = !!misreadMap[name] || String(reason).indexOf("unclear") !== -1 || /0.*O|O.*0|HIHO.*HHO|HHO.*HIHO|HHHO|판독/i.test(detail);
+      var isOcrSuspect = !!misreadMap[name] || String(reason).indexOf("unclear") !== -1 || detectOcrPatternInText(detail);
 
       var diagBadge = isOcrSuspect
         ? '<span class="llm-verdict-badge badge-v-ocr"><i class="bi bi-eye-fill"></i> OCR 오인식 의심 (육안확인)</span>'
@@ -1320,7 +1554,7 @@
         '  <i class="bi bi-robot"></i>',
         '  <div>',
         '    <strong>2차 AI 심층 심사(Gemini LLM) 결과를 생성하여 통합할 수 있습니다.</strong>',
-        '    <p>상단 툴바의 <b>[2차 AI 심층 심사 자동 생성]</b> 버튼을 클릭하면, 1차 API 결과에 대한 OCR 광학 오인식(0↔O, HIHO↔HHO 등) 감안 2차 종합 판정과 상세 교차검증 표가 이 보고서에 즉시 통합됩니다.</p>',
+        '    <p>상단 툴바의 <b>[2차 AI 심층 심사 자동 생성]</b> 버튼을 클릭하면, 1차 API 결과에 대한 AI-OCR 스캔 광학 오인식(유사 자형 혼동·인접 획 병합 등) 감안 2차 종합 판정과 상세 교차검증 표가 이 보고서에 즉시 통합됩니다.</p>',
         '  </div>',
         '</div>'
       ].join("");
@@ -1394,7 +1628,7 @@
       '      <div class="formal-kpi-card">',
       '        <div class="kpi-label">2차 AI 교차검증 진단 (OCR 보정)</div>',
       '        <div class="kpi-val" style="color:#6d28d9;">OCR 오인식 의심 ' + ocrSuspectCount + '건 / 실질 검토 ' + realReviewCount + '건</div>',
-      '        <div class="kpi-sub">유사 자형(0↔O, HIH↔HH) 광학 판독오류 분리</div>',
+      '        <div class="kpi-sub">유사 자형 및 인접 획 광학 판독오류 분리</div>',
       '      </div>',
       '      <div class="formal-kpi-card">',
       '        <div class="kpi-label">OCR Extract 신뢰도</div>',
@@ -1419,7 +1653,7 @@
       '    </div>',
       '',
       '    <div style="margin-top:14px;">',
-      '      <div class="formal-sub-title"><i class="bi bi-funnel-fill"></i> 1차 API 검출 후보 항목 vs AI-OCR 광학 오인식(0↔O, HIH↔HH) 사전 분류표</div>',
+      '      <div class="formal-sub-title"><i class="bi bi-funnel-fill"></i> 1차 API 검출 후보 항목 vs AI-OCR 광학 오인식 사전 분류표</div>',
       '      ' + discrepancyDiagTableHtml,
       '    </div>',
       '  </section>',

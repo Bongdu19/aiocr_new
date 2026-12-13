@@ -5,7 +5,6 @@
   "configId": "",
   "pollIntervalMs": 3500,
   "filePurpose": "user_data",
-  "defaultApiKey": "up_Dd09X7ZhAFYvYX2CUR7tyCy1S3vRw",
   "supabase": {
     "url": "https://flrffghrpawqplilshwk.supabase.co",
     "anonKey": "sb_publishable_NMA7ivy_KhNrxpiqN1INXQ_V_rLC5r4",

@@ -3370,9 +3370,6 @@ function loadConfig() {
     })
     .then(function (json) {
       CONFIG = json;
-      if (CONFIG.defaultApiKey && !els.apiKey.value) {
-        els.apiKey.value = CONFIG.defaultApiKey;
-      }
       if (CONFIG.workerUrl && els.workerUrl) {
         els.workerUrl.value = CONFIG.workerUrl;
       }
@@ -3434,13 +3431,15 @@ function uploadFile(apiKey, file) {
   var endpoint = getApiEndpoint("/files");
 
   var doFetch = function () {
+    var headers = {};
+    if (apiKey) {
+      headers.Authorization = "Bearer " + apiKey;
+    }
     return fetch(endpoint, {
       method: "POST",
       mode: "cors",
       credentials: "omit",
-      headers: {
-        Authorization: "Bearer " + apiKey
-      },
+      headers: headers,
       body: createForm()
     }).then(function (res) {
       if (!res.ok) {
@@ -3515,14 +3514,17 @@ function createJob(apiKey, fileId, configId) {
   var jsonBody = JSON.stringify(body);
 
   var doFetch = function () {
+    var headers = {
+      "Content-Type": "application/json"
+    };
+    if (apiKey) {
+      headers.Authorization = "Bearer " + apiKey;
+    }
     return fetch(endpoint, {
       method: "POST",
       mode: "cors",
       credentials: "omit",
-      headers: {
-        Authorization: "Bearer " + apiKey,
-        "Content-Type": "application/json"
-      },
+      headers: headers,
       body: jsonBody
     }).then(function (res) {
       if (!res.ok) {
@@ -3556,13 +3558,16 @@ function getJob(apiKey, jobId) {
   var queryPath = "/responses/" + encodeURIComponent(jobId) + "?include[]=all";
   var endpoint = getApiEndpoint(queryPath);
 
+  var headers = {};
+  if (apiKey) {
+    headers.Authorization = "Bearer " + apiKey;
+  }
+
   return fetch(endpoint, {
     method: "GET",
     mode: "cors",
     credentials: "omit",
-    headers: {
-      Authorization: "Bearer " + apiKey
-    }
+    headers: headers
   }).then(function (res) {
     if (!res.ok) {
       return res.text().then(function (text) {
@@ -3733,11 +3738,7 @@ function lookupExistingJob() {
     return;
   }
 
-  if (!apiKey) {
-    alert("API Key를 입력하세요.");
-    return;
-  }
-
+  // apiKey가 공란이면 Cloudflare Worker의 UPSTAGE_API_KEY Secret이 자동 사용됨
   clearResult();
   setStatus("Job 조회 중...", "job_id=" + jobId);
 
@@ -4649,15 +4650,11 @@ async function saveInspectionToSupabase(file, storagePath, pdfUrl, parsed, final
 }
 
 function runWorkflow() {
-  var apiKey = trimValue(els.apiKey.value);
-  var configId = trimValue(els.configId.value);
+  var apiKey = trimValue(els.apiKey ? els.apiKey.value : "");
+  var configId = trimValue(els.configId ? els.configId.value : "");
   var selVal = els.sampleSelect ? els.sampleSelect.value : "";
 
-  if (!apiKey) {
-    alert("API Key를 입력하세요.");
-    return;
-  }
-
+  // apiKey가 공란이면 Cloudflare Worker의 UPSTAGE_API_KEY Secret이 자동 사용됨
   if (!selectedFile) {
     if (selVal && selVal.startsWith("db:")) {
       var recId = selVal.replace("db:", "");

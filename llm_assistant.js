@@ -5,7 +5,7 @@
  * 주요 기능:
  * 1. Upstage AI-OCR 결과 JSON 정제 (위치좌표/Bounding Box/Coords 재귀적 제거)
  * 2. 서류 스키마 파싱 규칙 및 원본 서류 중심 시스템 프롬프트 자동 구성
- * 3. Gemini 무료 API 호출 (gemini-3.5-flash-lite, gemini-flash-latest 등 지원)
+ * 3. Supabase Edge Function 보안 프록시(aiocr-gemini)를 통한 Gemini API 호출
  * 4. 결과 마크다운 표(Table) 및 Mermaid 다이어그램 시각화 렌더링
  * 5. 기본 폴딩(접힘) UI 및 추천 질문 바로가기 칩 지원
  */
@@ -13,10 +13,9 @@
 (function () {
   "use strict";
 
-  // 기본 설정 (인메모리 전용, 로컬 스토리지에 절대 저장하지 않음)
-  var DEFAULT_API_KEY = (typeof atob === "function")
-    ? atob("QVEuQWI4Uk42STJ2ZjJVTmRjT2JXN2RBS0xuZE9yY2djYUxZWmUyMEY3cFBteTh6aWUybXc=")
-    : "";
+  // 기본 설정 (프론트엔드에 Gemini API Key를 저장하지 않고 Supabase Edge Function 프록시 호출)
+  var GEMINI_PROXY_URL = "https://flrffghrpawqplilshwk.supabase.co/functions/v1/aiocr-gemini";
+  var SUPABASE_PUBLISHABLE_KEY = "sb_publishable_NMA7ivy_KhNrxpiqN1INXQ_V_rLC5r4";
   var DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
   // 현재 캐시된 원본 OCR 데이터 및 최근 생성된 마크다운 결과 (메모리 전용)
@@ -816,26 +815,14 @@
   }
 
   /**
-   * 4. Gemini API 호출 함수 (사용자 요구사항 5 반영)
+   * 4. Gemini API 호출 함수 (Supabase Edge Function 보안 프록시 경유)
    */
-  async function callGeminiApi(promptText, apiKey, modelName) {
-    if (!apiKey) {
-      throw new Error("Gemini API Key가 설정되지 않았습니다.");
-    }
+  async function callGeminiApi(promptText, modelName) {
     modelName = modelName || DEFAULT_MODEL;
 
-    // 엔드포인트 URL
-    var endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent?key=" + encodeURIComponent(apiKey);
-
     var requestBody = {
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: promptText }
-          ]
-        }
-      ],
+      prompt: promptText,
+      model: modelName,
       generationConfig: {
         temperature: 0.2,
         topP: 0.95,
@@ -843,11 +830,11 @@
       }
     };
 
-    var response = await fetch(endpoint, {
+    var response = await fetch(GEMINI_PROXY_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-goog-api-key": apiKey
+        "apikey": SUPABASE_PUBLISHABLE_KEY
       },
       body: JSON.stringify(requestBody)
     });
@@ -859,33 +846,28 @@
       } catch (e) {
         errData = { message: await response.text() };
       }
-      var errMsg = (errData && errData.error && errData.error.message) ? errData.error.message : ("HTTP 오류 " + response.status);
+      var errMsg = (errData && errData.error && errData.error.message)
+        ? errData.error.message
+        : ((errData && errData.message) ? errData.message : ("HTTP 오류 " + response.status));
       if (response.status === 429) {
-        errMsg = "Gemini API 무료 등급 사용 한도(분당 요청 수 또는 분당 토큰 수 TPM)를 일시 초과했습니다. 약 1분 후 다시 시도해주세요. (" + errMsg + ")";
-      } else if (response.status === 401) {
-        errMsg = "Gemini API 인증 실패 (유효하지 않은 API 키): " + errMsg;
+        errMsg = "Gemini API 사용 한도(분당 요청 수 또는 토큰 수)를 일시 초과했습니다. 약 1분 후 다시 시도해주세요. (" + errMsg + ")";
+      } else if (response.status === 401 || response.status === 403) {
+        errMsg = "프록시 인증/접근이 거부되었습니다. Origin 허용 설정 또는 Edge Function 설정을 확인해주세요. (" + errMsg + ")";
+      } else if (response.status === 413) {
+        errMsg = "전송 서류 데이터가 프록시 허용 크기 한도를 초과했습니다. (" + errMsg + ")";
       }
-      throw new Error("Gemini API 응답 실패 (" + response.status + "): " + errMsg);
+      throw new Error("Gemini 프록시 응답 실패 (" + response.status + "): " + errMsg);
     }
 
     var result = await response.json();
-    if (!result.candidates || result.candidates.length === 0 || !result.candidates[0].content) {
+    if (!result || typeof result.text !== "string" || !result.text.trim()) {
       throw new Error("Gemini로부터 유효한 텍스트 응답을 받지 못했습니다.");
     }
 
-    var candidate = result.candidates[0];
-    var parts = candidate.content.parts || [];
-    var fullText = "";
-    for (var p = 0; p < parts.length; p++) {
-      if (parts[p].text) {
-        fullText += parts[p].text;
-      }
-    }
-
     return {
-      text: fullText,
-      model: modelName,
-      usage: result.usageMetadata || null
+      text: result.text,
+      model: result.model || modelName,
+      usage: result.usage || null
     };
   }
 
@@ -899,13 +881,6 @@
     if (!question) {
       alert("서류에 대해 질문할 내용을 입력해주세요.");
       if (dom.questionInput) dom.questionInput.focus();
-      return;
-    }
-
-    // 💡 화면에서 분리되어 안전하게 고정된 Gemini API Key 사용
-    var apiKey = DEFAULT_API_KEY;
-    if (!apiKey) {
-      alert("Gemini API Key가 내부 설정되지 않았습니다.");
       return;
     }
 
@@ -935,7 +910,7 @@
     var fullPrompt = buildSystemPromptAndContext(rawPayload, question);
 
     try {
-      var apiResult = await callGeminiApi(fullPrompt, apiKey, modelName);
+      var apiResult = await callGeminiApi(fullPrompt, modelName);
       renderApiResponse(apiResult.text, apiResult.model);
     } catch (err) {
       console.error("[LLM] 질문 처리 오류:", err);
@@ -1973,7 +1948,7 @@
       '    <div class="llm-error-guide">',
       '      <strong>문제 해결 가이드:</strong>',
       '      <ul>',
-      '        <li>상단의 <strong>Gemini API Key</strong>가 올바른지 확인해주세요. (무료 키의 일일 쿼터 초과 여부 확인)</li>',
+      '        <li>Supabase Edge Function(<strong>aiocr-gemini</strong>) 배포 상태 및 서버 Secret(<code>GEMINI_API_KEY</code>) 설정 여부를 확인해주세요.</li>',
       '        <li>모델을 <strong>Gemini 3.5 Flash-Lite</strong>로 변경 후 다시 시도해보세요.</li>',
       '        <li>네트워크 연결 상태 및 구글 AI Studio 서비스 정상 여부를 확인해주세요.</li>',
       '      </ul>',
